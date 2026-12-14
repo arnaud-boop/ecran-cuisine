@@ -29,6 +29,7 @@ from typing import Callable
 from zoneinfo import ZoneInfo
 
 from .reglages import Arret, ReglagesTransports
+from .tram import DUREE_PARCOURS, construire_requete_parcours, lire_parcours, resumer_parcours
 from .reseau import Reponse, requete_post_json
 
 URL = "https://api.entur.io/journey-planner/v3/graphql"
@@ -49,18 +50,27 @@ MESSAGE_PAUSE = "Écran éteint : départs non lus."
 
 journal = logging.getLogger(__name__)
 
-CHAMPS_ARRET = """
+# Messages de perturbation (SIRI SX) que Ruter publie chez Entur, rattachés à l'arrêt,
+# à chaque départ et à la ligne (D-033). Ils arrivent dans la même requête.
+CHAMPS_SITUATION = (
+    "situations { id summary { value language } description { value language } "
+    "validityPeriod { startTime endTime } }"
+)
+
+CHAMPS_ARRET = f"""
     id
     name
-    estimatedCalls(numberOfDepartures: $nombre, timeRange: $fenetre) {
+    {CHAMPS_SITUATION}
+    estimatedCalls(numberOfDepartures: $nombre, timeRange: $fenetre) {{
       realtime
       cancellation
       aimedDepartureTime
       expectedDepartureTime
-      destinationDisplay { frontText }
-      quay { id }
-      serviceJourney { line { publicCode transportMode } }
-    }"""
+      destinationDisplay {{ frontText }}
+      quay {{ id }}
+      {CHAMPS_SITUATION}
+      serviceJourney {{ line {{ publicCode transportMode {CHAMPS_SITUATION} }} }}
+    }}"""
 
 
 def maintenant_utc() -> datetime:
@@ -137,11 +147,77 @@ class Depart:
 
 
 @dataclass(frozen=True)
+class Message:
+    """Message de perturbation de Ruter, en anglais si possible."""
+
+    id: str
+    titre: str
+    texte: str
+    debut: datetime | None
+    fin: datetime | None
+
+    def en_cours(self, maintenant: datetime) -> bool:
+        return (self.debut is None or self.debut <= maintenant) and (
+            self.fin is None or maintenant <= self.fin
+        )
+
+
+@dataclass(frozen=True)
 class ArretLu:
     id: str
     nom: str
     trouve: bool  # faux si Entur ne connaît pas l'identifiant
     departs: tuple[Depart, ...]
+    messages: tuple[Message, ...] = ()
+
+
+LANGUES = ("en", "nb", "no", "nn")  # anglais d'abord (D-033), sinon norvégien
+
+
+def _texte_en_anglais(textes: object) -> str:
+    """Choisit le texte anglais d'une liste [{value, language}], sinon le norvégien."""
+    if not isinstance(textes, list):
+        return ""
+    par_langue = {}
+    for texte in textes:
+        if isinstance(texte, dict) and isinstance(texte.get("value"), str):
+            par_langue.setdefault(str(texte.get("language") or ""), texte["value"].strip())
+    for langue in LANGUES:
+        if par_langue.get(langue):
+            return par_langue[langue]
+    return next((valeur for valeur in par_langue.values() if valeur), "")
+
+
+def _moment(valeur: object) -> datetime | None:
+    if not isinstance(valeur, str):
+        return None
+    try:
+        moment = datetime.fromisoformat(valeur)
+    except ValueError:
+        return None
+    return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
+
+
+def lire_messages(situations: object) -> list[Message]:
+    """Messages d'une liste "situations" d'Entur. Ignore ceux sans titre."""
+    messages = []
+    for situation in situations if isinstance(situations, list) else []:
+        if not isinstance(situation, dict):
+            continue
+        titre = _texte_en_anglais(situation.get("summary"))
+        if not titre:
+            continue
+        periode = situation.get("validityPeriod") or {}
+        messages.append(
+            Message(
+                id=str(situation.get("id") or titre),
+                titre=titre,
+                texte=_texte_en_anglais(situation.get("description")),
+                debut=_moment(periode.get("startTime")) if isinstance(periode, dict) else None,
+                fin=_moment(periode.get("endTime")) if isinstance(periode, dict) else None,
+            )
+        )
+    return messages
 
 
 def lire_reponse(donnees: dict, arrets: tuple[Arret, ...]) -> list[ArretLu]:
@@ -164,6 +240,8 @@ def lire_reponse(donnees: dict, arrets: tuple[Arret, ...]) -> list[ArretLu]:
             resultat.append(ArretLu(arret.id, arret.nom or arret.id, False, ()))
             continue
         departs = []
+        # Messages de l'arrêt, puis de chaque départ gardé et de sa ligne, sans doublon.
+        messages = {m.id: m for m in lire_messages(lieu.get("situations"))}
         for appel in lieu.get("estimatedCalls") or []:
             depart = _lire_depart(appel)
             if depart is None:
@@ -171,8 +249,11 @@ def lire_reponse(donnees: dict, arrets: tuple[Arret, ...]) -> list[ArretLu]:
             if arret.lignes and depart.ligne not in arret.lignes:
                 continue
             departs.append(depart)
+            ligne = (appel.get("serviceJourney") or {}).get("line") or {}
+            for message in lire_messages(appel.get("situations")) + lire_messages(ligne.get("situations")):
+                messages.setdefault(message.id, message)
         nom = arret.nom or str(lieu.get("name") or arret.id)
-        resultat.append(ArretLu(arret.id, nom, True, tuple(departs)))
+        resultat.append(ArretLu(arret.id, nom, True, tuple(departs), tuple(messages.values())))
     return resultat
 
 
@@ -234,10 +315,21 @@ def resumer(arrets: list[ArretLu], maintenant: datetime) -> list[dict]:
                     ],
                 }
             )
+        messages = [
+            {"titre": message.titre, "texte": message.texte}
+            for message in arret.messages
+            if message.en_cours(maintenant)
+        ]
         resultat.append(
-            {"nom": arret.nom, "introuvable": not arret.trouve, "sens": sens}
+            {"nom": arret.nom, "introuvable": not arret.trouve, "sens": sens, "messages": messages}
         )
     return resultat
+
+
+def etat_du_trafic(arrets: list[dict]) -> dict:
+    """Ligne d'état de l'accueil : "normal", ou les titres des perturbations en cours."""
+    titres = list(dict.fromkeys(m["titre"] for arret in arrets for m in arret.get("messages", [])))
+    return {"normal": not titres, "titres": titres}
 
 
 # --- Service ---------------------------------------------------------------------------
@@ -266,6 +358,7 @@ class ServiceTransports:
         self._pause_jusqua: datetime | None = None  # quota épuisé ou erreur
         self._erreur: str | None = None
         self._nb_erreurs = 0
+        self._parcours: tuple[datetime, list] | None = None  # (lu à, trajets)
 
     # Boucle de fond
 
@@ -400,25 +493,53 @@ class ServiceTransports:
         maintenant = self._horloge()
 
         if not self.reglages.configure:
-            return {"etat": "reglage", "message": MESSAGE_REGLAGE, "arrets": []}
+            return {"etat": "reglage", "message": MESSAGE_REGLAGE, "arrets": [], "trafic": None}
+        resumes = resumer(arrets, maintenant) if arrets is not None else []
         if self.suspendu:
-            return {
-                "etat": "pause",
-                "message": MESSAGE_PAUSE,
-                "arrets": resumer(arrets, maintenant) if arrets is not None else [],
-            }
-        if arrets is None:
-            return {
-                "etat": "indisponible" if erreur else "attente",
-                "message": erreur or "Chargement des départs…",
-                "arrets": [],
-            }
-        if erreur:
-            etat = "ancienne"
-            message = f"{erreur} Départs lus à {_heure(recu_a)}."
+            etat, message = "pause", MESSAGE_PAUSE
+        elif arrets is None:
+            etat = "indisponible" if erreur else "attente"
+            message = erreur or "Chargement des départs…"
+        elif erreur:
+            etat, message = "ancienne", f"{erreur} Départs lus à {_heure(recu_a)}."
         else:
             etat, message = "ok", f"Mis à jour à {_heure(recu_a)}."
-        return {"etat": etat, "message": message, "arrets": resumer(arrets, maintenant)}
+        trafic = etat_du_trafic(resumes) if arrets is not None else None
+        return {"etat": etat, "message": message, "arrets": resumes, "trafic": trafic}
+
+    # Vue Tram : où sont les trams qui arrivent (lu à la demande, D-033)
+
+    def parcours(self) -> dict:
+        """Position des trams qui arrivent à chaque arrêt, entre deux arrêts de la ligne.
+
+        Lu seulement quand la vue Tram est ouverte : la réponse est grosse (environ
+        55 Ko). Gardé 25 secondes. Aucune lecture écran éteint ni pendant une pause
+        demandée par Entur.
+        """
+        maintenant = self._horloge()
+        with self._verrou:
+            garde = self._parcours
+            pause = self._pause_jusqua
+        if not self.reglages.configure:
+            return {"etat": "reglage", "lignes": []}
+        if garde is not None and maintenant - garde[0] < DUREE_PARCOURS:
+            return {"etat": "ok", "lignes": resumer_parcours(garde[1], maintenant)}
+        if self.suspendu or (pause is not None and maintenant < pause):
+            return {"etat": "ancienne" if garde else "pause", "lignes": resumer_parcours(garde[1], maintenant) if garde else []}
+        entetes = {"ET-Client-Name": self.reglages.client, "Accept-Encoding": "gzip"}
+        try:
+            reponse = self._requete(URL, entetes, construire_requete_parcours(self.reglages.arrets))
+            if reponse.statut != 200:
+                raise ValueError(f"code {reponse.statut}")
+            trajets = lire_parcours(json.loads(reponse.corps), self.reglages.arrets)
+        except (OSError, ValueError) as erreur:
+            journal.warning("Entur (parcours des trams) : %s", erreur)
+            if garde is not None:
+                return {"etat": "ancienne", "lignes": resumer_parcours(garde[1], maintenant)}
+            return {"etat": "indisponible", "lignes": []}
+        with self._verrou:
+            self._parcours = (maintenant, trajets)
+        return {"etat": "ok", "lignes": resumer_parcours(trajets, maintenant)}
 
 
 def _heure(moment: datetime | None) -> str:

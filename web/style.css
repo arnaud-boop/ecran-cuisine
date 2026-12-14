@@ -989,3 +989,81 @@ button {
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
+
+/* Tram : état du trafic, messages, schéma de la ligne (présentation à revoir à la 4j) */
+
+.transports-trafic {
+  margin: 0;
+  color: var(--discret);
+}
+
+.transports-trafic.perturbe {
+  color: var(--alerte);
+  font-weight: 600;
+}
+
+.trafic-normal {
+  margin: 1em 0 0;
+  font-size: 1.1rem;
+}
+
+.message-trafic {
+  margin: 1em 0;
+  padding: 0.6em 1em;
+  border-left: 4px solid var(--alerte);
+  background: var(--carte);
+}
+
+.message-trafic h3 {
+  margin: 0 0 0.3em;
+  font-size: 1.15rem;
+  color: var(--alerte);
+}
+
+.message-trafic p {
+  margin: 0;
+  white-space: pre-line;
+}
+
+.schema-arrets {
+  list-style: none;
+  margin: 0.5em 0 0;
+  padding: 0 0 0 1.2em;
+  border-left: 4px solid var(--mode-tram, #2f6fc4);
+}
+
+.schema-arret {
+  padding: 0.15em 0;
+  color: var(--discret);
+}
+
+.schema-arret.ici {
+  color: var(--texte);
+  font-weight: 700;
+}
+
+.schema-tram {
+  margin: 0.2em 0 0.2em -0.6em;
+  padding: 0.2em 0.6em;
+  border-radius: 0.4em;
+  background: #2f6fc4;
+  color: #fff;
+  font-weight: 600;
+  width: fit-content;
+}
+
+.schema-attente {
+  margin: 0.2em 0 0.2em -0.6em;
+  padding: 0.2em 0.6em;
+  border: 2px dashed #2f6fc4;
+  border-radius: 0.4em;
+  color: #2f6fc4;
+  font-weight: 600;
+  width: fit-content;
+}
+
+.mention-nlod {
+  margin-top: 1.5em;
+  font-size: 0.8rem;
+  color: var(--discret);
+}

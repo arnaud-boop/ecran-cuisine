@@ -124,6 +124,9 @@ class Gestionnaire(BaseHTTPRequestHandler):
         if chemin == "/api/transports":
             self._envoyer_json(self.server.transports.etat_pour_la_page())
             return
+        if chemin == "/api/tram":
+            self._envoyer_json(self.server.transports.parcours())
+            return
         if chemin == "/api/radio":
             self._envoyer_json(stations_pour_la_page())
             return

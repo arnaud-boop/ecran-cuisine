@@ -8,8 +8,9 @@ jeton. Les réglages de la maison vont dans `local/`, ignoré par Git. Le carnet
 du projet est dans un dépôt privé séparé.
 
 État : la page affiche l'heure, la météo, les prochains départs des transports en
-commun, le dîner du soir et l'agenda du jour. Un toucher sur la météo ou sur les départs
-ouvre leur détail, un toucher sur le plat ouvre sa fiche, et le bouton "Menu de la
+commun avec l'état du trafic, le dîner du soir et l'agenda du jour. Un toucher sur la
+météo ouvre son détail, un toucher sur les départs ouvre la vue Tram (5 départs par
+sens, messages de perturbation, schéma de la ligne), un toucher sur le plat ouvre sa fiche, et le bouton "Menu de la
 semaine" ouvre le menu. Le bouton "Ajouter aux courses" ajoute un article à la
 prochaine liste de courses, "Radio" joue France Inter, FIP ou Mon petit France Inter
 en direct, et "Éteindre l'écran" met l'écran en veille (et arrête la radio).
