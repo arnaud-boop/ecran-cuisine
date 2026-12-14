@@ -49,3 +49,13 @@ branche = "main"
 
 # Minutes entre deux lectures (entre 15 et 30).
 intervalle = 15
+
+[agenda]
+# Agenda Google lu par l'écran : "primary" pour l'agenda principal du compte qui a
+# donné son autorisation. Pour un autre agenda du même compte, son identifiant
+# (Google Agenda, paramètres de l'agenda, "ID de l'agenda").
+# L'accès se crée une fois avec : python3.13 autoriser_agenda.py
+agenda = "primary"
+
+# Minutes entre deux lectures (entre 2 et 30).
+intervalle = 5

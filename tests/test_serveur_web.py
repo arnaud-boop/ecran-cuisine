@@ -20,6 +20,16 @@ class FauxTransports:
         return {"etat": "ok", "message": "Mis à jour à 12:10.", "arrets": []}
 
 
+class FauxAgenda:
+    def etat_pour_la_page(self) -> dict:
+        return {"etat": "ok", "message": "Mis à jour à 10:00.", "evenements": []}
+
+    def mois(self, annee: int, mois: int) -> dict:
+        if not 1 <= mois <= 12:
+            raise ValueError(mois)
+        return {"etat": "ok", "mois": f"{annee:04d}-{mois:02d}", "jours": []}
+
+
 class FauxRepas:
     def etat_pour_la_page(self) -> dict:
         return {"etat": "ok", "message": "Menu lu à 12:40.", "ce_soir": None, "semaine": []}
@@ -31,7 +41,7 @@ class FauxRepas:
 class TestServeurWeb(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.serveur = ServeurEcran(0, FausseMeteo(), FauxTransports(), FauxRepas())  # port 0 : un port libre au hasard
+        cls.serveur = ServeurEcran(0, FausseMeteo(), FauxTransports(), FauxRepas(), FauxAgenda())  # port 0 : un port libre au hasard
         cls.fil = threading.Thread(target=cls.serveur.serve_forever, daemon=True)
         cls.fil.start()
 
@@ -76,6 +86,19 @@ class TestServeurWeb(unittest.TestCase):
         self.assertEqual(statut, 200)
         self.assertEqual(entetes["Cache-Control"], "no-store")
         self.assertEqual(json.loads(corps)["message"], "Mis à jour à 12:10.")
+
+    def test_route_agenda(self):
+        statut, entetes, corps = self.get("/api/agenda")
+        self.assertEqual(statut, 200)
+        self.assertEqual(entetes["Cache-Control"], "no-store")
+        self.assertEqual(json.loads(corps)["message"], "Mis à jour à 10:00.")
+
+    def test_route_mois(self):
+        statut, _, corps = self.get("/api/agenda/mois?mois=2027-04")
+        self.assertEqual((statut, json.loads(corps)["mois"]), (200, "2027-04"))
+        for adresse in ("/api/agenda/mois?mois=2027-13", "/api/agenda/mois?mois=avril", "/api/agenda/mois"):
+            with self.subTest(adresse=adresse):
+                self.assertEqual(self.get(adresse)[0], 400)
 
     def test_route_repas(self):
         statut, _, corps = self.get("/api/repas")

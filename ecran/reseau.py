@@ -5,6 +5,7 @@ from __future__ import annotations
 import gzip
 import json
 import urllib.error
+import urllib.parse
 import urllib.request
 import zlib
 from dataclasses import dataclass, field
@@ -42,6 +43,15 @@ def requete_post_json(
     """Envoie un POST avec un corps JSON. Mêmes règles que requete_get."""
     corps = json.dumps(donnees).encode("utf-8")
     entetes = {**entetes, "Content-Type": "application/json"}
+    return _envoyer(urllib.request.Request(url, data=corps, headers=entetes, method="POST"), delai)
+
+
+def requete_post_formulaire(
+    url: str, entetes: dict[str, str], champs: dict[str, str], delai: float = DELAI_SECONDES
+) -> Reponse:
+    """Envoie un POST avec un corps de formulaire (application/x-www-form-urlencoded)."""
+    corps = urllib.parse.urlencode(champs).encode("ascii")
+    entetes = {**entetes, "Content-Type": "application/x-www-form-urlencoded"}
     return _envoyer(urllib.request.Request(url, data=corps, headers=entetes, method="POST"), delai)
 
 

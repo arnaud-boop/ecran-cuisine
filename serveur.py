@@ -18,6 +18,7 @@ import logging
 import subprocess
 import threading
 
+from ecran.agenda import ServiceAgenda
 from ecran.meteo import ServiceMeteo
 from ecran.reglages import ErreurReglages, lire
 from ecran.repas import ServiceRepas
@@ -54,8 +55,9 @@ def main() -> int:
     meteo = ServiceMeteo(reglages.meteo, fichier_cache=reglages.dossier_cache / "meteo.json")
     transports = ServiceTransports(reglages.transports)
     repas = ServiceRepas(reglages.repas, fichier_cache=reglages.dossier_cache / "repas.json")
+    agenda = ServiceAgenda(reglages.agenda, fichier_cache=reglages.dossier_cache / "agenda.json")
     try:
-        serveur = ServeurEcran(reglages.port, meteo, transports, repas)
+        serveur = ServeurEcran(reglages.port, meteo, transports, repas, agenda)
     except OSError as erreur:
         print(f"Le port {reglages.port} est déjà pris ? ({erreur})", file=sys.stderr)
         return 1
@@ -65,6 +67,7 @@ def main() -> int:
     meteo.demarrer()
     transports.demarrer()
     repas.demarrer()
+    agenda.demarrer()
     if arguments.ouvrir:
         threading.Thread(target=ouvrir_dans_le_navigateur, args=(url,), daemon=True).start()
 
@@ -76,6 +79,7 @@ def main() -> int:
         meteo.arreter()
         transports.arreter()
         repas.arreter()
+        agenda.arreter()
         serveur.server_close()
     return 0
 

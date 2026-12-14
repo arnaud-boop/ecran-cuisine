@@ -42,9 +42,12 @@
       </p>
     </section>
 
-    <section class="bloc a-venir agenda" aria-label="Agenda">
-      <h2>Agenda</h2>
-      <p>Bientôt ici.</p>
+    <section class="bloc agenda touchable" id="agenda" data-etat="attente" aria-label="Agenda">
+      <h2>Aujourd'hui</h2>
+      <ul class="agenda-liste" id="agenda-liste"></ul>
+      <p class="pied">
+        <span class="agenda-etat" id="agenda-etat">Chargement de l'agenda…</span>
+      </p>
     </section>
   </main>
 
@@ -62,6 +65,50 @@
       <span id="detail-meteo-etat"></span>
       <span class="credit">Data from MET Norway</span>
     </p>
+  </div>
+
+  <div class="vue" id="vue-a-venir" hidden>
+    <header class="vue-entete">
+      <h2>Les 7 prochains jours</h2>
+      <button type="button" class="bouton-fermer" data-fermer>Fermer</button>
+    </header>
+    <p><button type="button" class="bouton-lien" id="bouton-mois">Voir le mois</button></p>
+    <div id="a-venir-jours"></div>
+    <p class="pied"><span id="a-venir-etat"></span></p>
+  </div>
+
+  <div class="vue" id="vue-mois" hidden>
+    <header class="vue-entete">
+      <h2 id="mois-titre">Mois</h2>
+      <button type="button" class="bouton-fermer" data-fermer>Fermer</button>
+    </header>
+    <nav class="mois-navigation">
+      <button type="button" class="bouton-lien" id="mois-precedent">‹ Mois précédent</button>
+      <button type="button" class="bouton-lien" id="mois-aujourdhui">Aujourd'hui</button>
+      <button type="button" class="bouton-lien" id="mois-suivant">Mois suivant ›</button>
+    </nav>
+    <ol class="mois-grille" id="mois-grille"></ol>
+    <h3 class="vue-titre" id="mois-jour-titre"></h3>
+    <ul class="agenda-liste mois-jour-evenements" id="mois-jour-evenements"></ul>
+    <p class="pied"><span id="mois-etat"></span></p>
+  </div>
+
+  <div class="vue" id="vue-evenement" hidden>
+    <header class="vue-entete">
+      <h2 id="evenement-titre"></h2>
+      <button type="button" class="bouton-fermer" data-fermer>Fermer</button>
+    </header>
+    <div class="evenement-detail">
+      <p class="evenement-quand" id="evenement-quand"></p>
+      <div id="evenement-lieu-zone">
+        <h3 class="vue-titre">Lieu</h3>
+        <p id="evenement-lieu"></p>
+      </div>
+      <div id="evenement-description-zone">
+        <h3 class="vue-titre">Description</h3>
+        <p class="evenement-description" id="evenement-description"></p>
+      </div>
+    </div>
   </div>
 
   <div class="vue" id="vue-transports" hidden>
