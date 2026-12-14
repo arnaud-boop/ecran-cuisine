@@ -30,6 +30,7 @@
 
     <section class="bloc transports touchable" id="transports" data-etat="attente" aria-label="Transports">
       <div class="transports-arrets" id="transports-arrets"></div>
+      <p class="transports-trafic" id="transports-trafic"></p>
       <p class="pied">
         <span class="transports-etat" id="transports-etat">Chargement des départs…</span>
         <span class="credit">Données : Entur (NLOD)</span>
@@ -148,10 +149,15 @@
 
   <div class="vue" id="vue-transports" hidden>
     <header class="vue-entete">
-      <h2>Départs des 2 prochaines heures</h2>
+      <h2>Tram</h2>
       <button type="button" class="bouton-fermer" data-fermer>Fermer</button>
     </header>
+    <div id="detail-messages"></div>
     <div id="detail-transports"></div>
+    <div id="detail-schema"></div>
+    <p class="mention-nlod">Inneholder data under Norsk lisens for offentlige data (NLOD)
+      tilgjengeliggjort av Entur AS. Licence : data.norge.no/nlod/en/2.0. Données
+      réorganisées pour cet écran.</p>
     <p class="pied">
       <span id="detail-transports-etat"></span>
       <span class="credit">Données : Entur (NLOD)</span>

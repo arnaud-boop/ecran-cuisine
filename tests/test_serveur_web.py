@@ -20,6 +20,9 @@ class FauxTransports:
     def etat_pour_la_page(self) -> dict:
         return {"etat": "ok", "message": "Mis à jour à 12:10.", "arrets": []}
 
+    def parcours(self) -> dict:
+        return {"etat": "ok", "lignes": [{"ligne": "12", "arrets": ["Nordby", "Sentrum"], "ici": 1, "trams": []}]}
+
 
 class FauxAgenda:
     def etat_pour_la_page(self) -> dict:
@@ -185,6 +188,11 @@ class TestServeurWeb(unittest.TestCase):
         self.assertEqual(self.get("/api/courses/ajouter", methode="POST", corps=b"x" * 5000)[0], 413)
         origine = "https://site-pirate.invalid"
         self.assertEqual(self.get("/api/courses/ajouter", methode="POST", origine=origine, corps=b"{}")[0], 403)
+
+    def test_route_tram(self):
+        statut, entetes, corps = self.get("/api/tram")
+        self.assertEqual((statut, entetes["Cache-Control"]), (200, "no-store"))
+        self.assertEqual(json.loads(corps)["lignes"][0]["ligne"], "12")
 
     def test_route_radio(self):
         statut, entetes, corps = self.get("/api/radio")

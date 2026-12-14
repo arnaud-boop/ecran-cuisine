@@ -354,9 +354,15 @@ class TestCommandeMenus(AvecJeton):
         self.assertEqual(github.ecritures, [])
 
     def test_action_inconnue(self):
+        import contextlib
+        import io
+
         import courses_menus
 
-        self.assertEqual(courses_menus.main(["vider"], self.service(FauxGitHub())), 2)
+        erreurs = io.StringIO()
+        with contextlib.redirect_stderr(erreurs):
+            self.assertEqual(courses_menus.main(["vider"], self.service(FauxGitHub())), 2)
+        self.assertIn("Usage", erreurs.getvalue())
 
 
 if __name__ == "__main__":

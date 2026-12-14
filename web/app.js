@@ -209,6 +209,20 @@ function afficherSens(sens, maintenant) {
   return ligne;
 }
 
+// Ligne d'état du trafic (D-033) : "Trafic normal" ou le titre de la perturbation.
+function afficherTrafic(trafic) {
+  const ligne = $("transports-trafic");
+  ligne.classList.toggle("perturbe", Boolean(trafic && !trafic.normal));
+  if (!trafic) {
+    ligne.textContent = "";
+  } else if (trafic.normal) {
+    ligne.textContent = "Trafic normal";
+  } else {
+    const autres = trafic.titres.length - 1;
+    ligne.textContent = `Perturbation : ${trafic.titres[0]}${autres > 0 ? ` (+${autres})` : ""}`;
+  }
+}
+
 function afficherTransports() {
   const zone = $("transports-arrets");
   const donnees = dernierTransports;
@@ -218,6 +232,7 @@ function afficherTransports() {
 
   $("transports").dataset.etat = donnees.etat;
   $("transports-etat").textContent = donnees.message;
+  afficherTrafic(donnees.trafic);
 
   if (donnees.arrets.length === 0) {
     zone.replaceChildren(element("h2", null, "Transports"));
@@ -363,18 +378,90 @@ function texteDans(depart, maintenant) {
   return minutes < 1 ? "< 1 min" : `${Math.floor(minutes)} min`;
 }
 
+const NB_DEPARTS_DETAIL = 5; // D-036 : les 5 prochains départs par sens
+const RELECTURE_SCHEMA_MS = 30 * 1000;
+
+function afficherMessagesTram(donnees) {
+  const messages = donnees.arrets.flatMap((arret) => arret.messages || []);
+  const zone = $("detail-messages");
+  if (messages.length === 0) {
+    zone.replaceChildren(element("p", "trafic-normal", "Trafic normal."));
+    return;
+  }
+  zone.replaceChildren(
+    ...messages.map((message) => {
+      const bloc = element("section", "message-trafic");
+      bloc.append(element("h3", null, message.titre));
+      if (message.texte) bloc.append(element("p", null, message.texte));
+      return bloc;
+    }),
+  );
+}
+
+// Schéma de la ligne : les arrêts en colonne, les trams qui arrivent entre deux arrêts.
+function afficherSchema(parcours) {
+  const zone = $("detail-schema");
+  if (!parcours || parcours.lignes.length === 0) {
+    zone.replaceChildren();
+    return;
+  }
+  const maintenant = Date.now();
+  zone.replaceChildren(
+    ...parcours.lignes.map((ligne) => {
+      const bloc = element("section", "schema");
+      bloc.append(element("h3", "vue-titre", `Ligne ${ligne.ligne} : où sont les trams`));
+      const liste = element("ol", "schema-arrets");
+      ligne.arrets.forEach((nom, rang) => {
+        const arret = element("li", rang === ligne.ici ? "schema-arret ici" : "schema-arret", nom);
+        liste.append(arret);
+        // Prochain tram d'un sens encore à son terminus : son heure de départ, sans position.
+        for (const attente of (ligne.attentes || []).filter((a) => a.rang === rang)) {
+          const heure = formatHeure.format(new Date(attente.heure));
+          liste.append(element("li", "schema-attente", `Prochain départ de ${attente.terminus} : ${heure}`));
+        }
+        for (const tram of ligne.trams.filter((t) => t.entre[0] === rang)) {
+          const fleche = tram.monte ? "↑" : "↓";
+          const dans = texteDans({ heure: tram.heure }, maintenant);
+          liste.append(element("li", "schema-tram", `${fleche} Tram vers ${tram.destination} · ici dans ${dans}`));
+        }
+      });
+      bloc.append(liste);
+      if (ligne.trams.length === 0) {
+        bloc.append(element("p", "vide", "Aucun tram en route vers l'arrêt avec un suivi en temps réel."));
+      }
+      return bloc;
+    }),
+    element("p", "legende", "Position estimée d'après l'heure réelle de passage aux arrêts."),
+  );
+}
+
+let minuterieSchema = null;
+
+async function chargerSchema() {
+  clearTimeout(minuterieSchema); // une seule relecture en attente, même si la vue est rouverte
+  if ($("vue-transports").hidden) return;
+  try {
+    const reponse = await fetch("/api/tram", { cache: "no-store" });
+    if (reponse.ok) afficherSchema(await reponse.json());
+  } catch (erreur) {
+    // Le schéma garde son dernier état ; nouvel essai dans 30 secondes.
+  }
+  minuterieSchema = setTimeout(chargerSchema, RELECTURE_SCHEMA_MS);
+}
+
 function afficherDetailTransports(maintenant) {
   const donnees = dernierTransports;
   if (!donnees) return;
   $("detail-transports-etat").textContent = donnees.message;
+  afficherMessagesTram(donnees);
   $("detail-transports").replaceChildren(
     ...donnees.arrets.map((arret) => {
       const bloc = element("section", "detail-arret");
       bloc.append(element("h3", "vue-titre", arret.nom));
       for (const sens of arret.sens) {
-        const departs = sens.departs.filter(
-          (depart) => Date.parse(depart.heure) >= maintenant - DEPART_PASSE_MS,
-        );
+        const departs = sens.departs
+          .filter((depart) => Date.parse(depart.heure) >= maintenant - DEPART_PASSE_MS)
+          .slice(0, NB_DEPARTS_DETAIL);
         if (departs.length === 0) continue;
         const titre = element("p", "detail-sens");
         titre.append(
@@ -404,7 +491,9 @@ function afficherDetailTransports(maintenant) {
 $("transports").addEventListener("click", () => {
   if (!dernierTransports || dernierTransports.arrets.length === 0) return;
   afficherDetailTransports(Date.now());
+  afficherSchema(null);
   ouvrirVue("vue-transports");
+  chargerSchema();
 });
 
 // --- Texte des fiches ------------------------------------------------------------------
