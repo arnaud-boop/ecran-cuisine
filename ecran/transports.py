@@ -9,6 +9,8 @@ Règles d'Entur suivies ici (developer.entur.no, pages "Getting started" et
   immédiat.
 
 Une seule requête GraphQL lit tous les arrêts des réglages, toutes les 30 à 60 secondes.
+Quand l'écran est éteint, les lectures s'arrêtent (D-019) ; au rallumage, les départs
+sont relus tout de suite, sauf si Entur a demandé une pause (quota ou erreur 429).
 Les sens sont distingués par la destination affichée sur le véhicule (frontText).
 Les heures d'Entur sont déjà en heure locale (+01:00 ou +02:00).
 """
@@ -43,6 +45,7 @@ ATTENTES_APRES_ERREUR = [timedelta(minutes=m) for m in (1, 2, 5)]
 DECALAGE_SECONDES = (0.0, 5.0)
 
 MESSAGE_REGLAGE = "Réglage manquant : la section [transports] de local/reglages.toml."
+MESSAGE_PAUSE = "Écran éteint : départs non lus."
 
 journal = logging.getLogger(__name__)
 
@@ -254,6 +257,8 @@ class ServiceTransports:
         self._horloge = horloge
         self._verrou = threading.Lock()
         self._arret = threading.Event()
+        self._reveil = threading.Event()  # réveille la boucle : arrêt ou rallumage
+        self._suspendu = False  # écran éteint : aucune lecture
 
         self._arrets: list[ArretLu] | None = None
         self._recu_a: datetime | None = None
@@ -272,14 +277,37 @@ class ServiceTransports:
 
     def arreter(self) -> None:
         self._arret.set()
+        self._reveil.set()
+
+    def suspendre(self) -> None:
+        """Écran éteint : plus aucune lecture d'Entur."""
+        with self._verrou:
+            self._suspendu = True
+
+    def reprendre(self) -> None:
+        """Écran rallumé : lecture tout de suite, sauf pause demandée par Entur."""
+        with self._verrou:
+            self._suspendu = False
+            self._derniere_requete = None  # l'intervalle ne retarde pas cette lecture
+        self._reveil.set()
+
+    @property
+    def suspendu(self) -> bool:
+        with self._verrou:
+            return self._suspendu
 
     def _boucle(self) -> None:
         while not self._arret.is_set():
             self.actualiser()
-            prochaine = self.prochaine_requete()
-            attente = 0.0 if prochaine is None else (prochaine - self._horloge()).total_seconds()
-            attente = min(max(attente, 0.0), 300.0)  # recalcul au moins toutes les 5 minutes
-            self._arret.wait(attente + random.uniform(*DECALAGE_SECONDES))
+            if self.suspendu:
+                attente = 300.0  # rien à lire : la boucle attend le rallumage
+            else:
+                prochaine = self.prochaine_requete()
+                attente = 0.0 if prochaine is None else (prochaine - self._horloge()).total_seconds()
+                attente = min(max(attente, 0.0), 300.0)  # recalcul au moins toutes les 5 minutes
+                attente += random.uniform(*DECALAGE_SECONDES)
+            self._reveil.wait(attente)
+            self._reveil.clear()
 
     # Mise à jour
 
@@ -294,7 +322,7 @@ class ServiceTransports:
 
     def actualiser(self) -> bool:
         """Interroge Entur si c'est permis. Rend True si une requête est partie."""
-        if not self.reglages.configure:
+        if not self.reglages.configure or self.suspendu:
             return False
         maintenant = self._horloge()
         prochaine = self.prochaine_requete()
@@ -373,6 +401,12 @@ class ServiceTransports:
 
         if not self.reglages.configure:
             return {"etat": "reglage", "message": MESSAGE_REGLAGE, "arrets": []}
+        if self.suspendu:
+            return {
+                "etat": "pause",
+                "message": MESSAGE_PAUSE,
+                "arrets": resumer(arrets, maintenant) if arrets is not None else [],
+            }
         if arrets is None:
             return {
                 "etat": "indisponible" if erreur else "attente",

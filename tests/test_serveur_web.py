@@ -8,6 +8,7 @@ import threading
 import unittest
 
 from ecran.serveur_web import ServeurEcran
+from ecran.veille import Ecran, RetroeclairageSimule
 
 
 class FausseMeteo:
@@ -41,7 +42,8 @@ class FauxRepas:
 class TestServeurWeb(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.serveur = ServeurEcran(0, FausseMeteo(), FauxTransports(), FauxRepas(), FauxAgenda())  # port 0 : un port libre au hasard
+        cls.ecran = Ecran(RetroeclairageSimule(), [])
+        cls.serveur = ServeurEcran(0, FausseMeteo(), FauxTransports(), FauxRepas(), FauxAgenda(), cls.ecran)  # port 0 : un port libre au hasard
         cls.fil = threading.Thread(target=cls.serveur.serve_forever, daemon=True)
         cls.fil.start()
 
@@ -50,10 +52,14 @@ class TestServeurWeb(unittest.TestCase):
         cls.serveur.shutdown()
         cls.serveur.server_close()
 
-    def get(self, chemin: str, hote: str | None = None) -> tuple[int, dict, bytes]:
+    def get(
+        self, chemin: str, hote: str | None = None, methode: str = "GET", origine: str | None = None
+    ) -> tuple[int, dict, bytes]:
         connexion = http.client.HTTPConnection("127.0.0.1", self.serveur.port, timeout=5)
         entetes = {"Host": hote} if hote else {}
-        connexion.request("GET", chemin, headers=entetes)
+        if origine:
+            entetes["Origin"] = origine
+        connexion.request(methode, chemin, headers=entetes)
         reponse = connexion.getresponse()
         resultat = (reponse.status, dict(reponse.getheaders()), reponse.read())
         connexion.close()
@@ -99,6 +105,25 @@ class TestServeurWeb(unittest.TestCase):
         for adresse in ("/api/agenda/mois?mois=2027-13", "/api/agenda/mois?mois=avril", "/api/agenda/mois"):
             with self.subTest(adresse=adresse):
                 self.assertEqual(self.get(adresse)[0], 400)
+
+    def test_eteindre_et_rallumer(self):
+        self.assertTrue(json.loads(self.get("/api/ecran")[2])["allume"])
+        origine = f"http://127.0.0.1:{self.serveur.port}"
+        statut, _, corps = self.get("/api/ecran/eteindre", methode="POST", origine=origine)
+        self.assertEqual((statut, json.loads(corps)["allume"]), (200, False))
+        self.assertFalse(json.loads(self.get("/api/ecran")[2])["allume"])
+        statut, _, corps = self.get("/api/ecran/allumer", methode="POST")
+        self.assertEqual((statut, json.loads(corps)["allume"]), (200, True))
+
+    def test_extinction_refusee_depuis_un_autre_site(self):
+        statut = self.get("/api/ecran/eteindre", methode="POST", origine="https://site-pirate.invalid")[0]
+        self.assertEqual(statut, 403)
+        self.assertTrue(self.ecran.etat()["allume"])
+        self.assertEqual(self.get("/api/ecran/eteindre", hote="site-pirate.invalid", methode="POST")[0], 403)
+
+    def test_action_inconnue(self):
+        self.assertEqual(self.get("/api/ecran/exploser", methode="POST")[0], 404)
+        self.assertEqual(self.get("/api/ecran/eteindre")[0], 404)  # GET : pas une action
 
     def test_route_repas(self):
         statut, _, corps = self.get("/api/repas")

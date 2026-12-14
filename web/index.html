@@ -12,6 +12,7 @@
     <header class="bloc entete">
       <div class="horloge" id="horloge">--:--</div>
       <div class="date" id="date"></div>
+      <button type="button" class="bouton-lien bouton-eteindre" id="bouton-eteindre">Éteindre l'écran</button>
     </header>
 
     <section class="bloc meteo touchable" id="meteo" data-etat="attente" aria-label="Météo">
@@ -141,5 +142,8 @@
     </header>
     <div class="fiche-contenu" id="fiche-contenu"></div>
   </div>
+
+  <!-- Écran éteint : tout est noir. Un toucher rallume, sans agir sur ce qui est dessous. -->
+  <div class="veille" id="veille" hidden></div>
 </body>
 </html>

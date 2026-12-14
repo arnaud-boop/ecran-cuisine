@@ -819,3 +819,23 @@ button {
   color: var(--alerte);
   font-weight: 600;
 }
+
+/* Éteindre et rallumer */
+
+.bouton-eteindre {
+  margin-left: auto;
+  align-self: center;
+}
+
+.veille {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: #000;
+  cursor: none;
+  touch-action: none;
+}
+
+.veille[hidden] {
+  display: none;
+}

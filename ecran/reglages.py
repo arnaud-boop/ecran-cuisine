@@ -43,6 +43,9 @@ FORME_AGENDA = re.compile(r"[A-Za-z0-9._@+-]+")
 INTERVALLE_AGENDA = (2, 30)  # minutes entre deux lectures
 INTERVALLE_AGENDA_PAR_DEFAUT = 5
 
+# Écran : fichier bl_power du rétroéclairage, sur le Raspberry Pi seulement (étape 6).
+FORME_RETROECLAIRAGE = re.compile(r"/sys/class/backlight/[A-Za-z0-9_.:-]+/bl_power")
+
 
 class ErreurReglages(Exception):
     """Réglage absent ou invalide. Le message s'adresse à la personne qui règle l'écran."""
@@ -124,6 +127,7 @@ class Reglages:
     repas: ReglagesRepas
     agenda: ReglagesAgenda
     dossier_cache: Path
+    retroeclairage: Path | None = None  # None : extinction simulée (Mac)
 
 
 def lire(chemin: Path = FICHIER_LOCAL) -> Reglages:
@@ -160,7 +164,24 @@ def lire(chemin: Path = FICHIER_LOCAL) -> Reglages:
         repas=_repas(donnees.get("repas")),
         agenda=_agenda(donnees.get("agenda")),
         dossier_cache=chemin.parent / "cache",
+        retroeclairage=_retroeclairage(donnees.get("ecran")),
     )
+
+
+def _retroeclairage(section: object) -> Path | None:
+    """Section [ecran], facultative. Sans "retroeclairage", l'extinction est simulée."""
+    if section is None:
+        return None
+    if not isinstance(section, dict):
+        raise ErreurReglages("[ecran] doit être une section.")
+    chemin = _texte(section, "retroeclairage", "ecran")
+    if not chemin:
+        return None
+    if not FORME_RETROECLAIRAGE.fullmatch(chemin):
+        raise ErreurReglages(
+            "[ecran] retroeclairage doit avoir la forme /sys/class/backlight/<écran>/bl_power."
+        )
+    return Path(chemin)
 
 
 def _agenda(section: object) -> ReglagesAgenda:
