@@ -11,7 +11,8 @@ du projet est dans un dépôt privé séparé.
 commun, le dîner du soir et l'agenda du jour. Un toucher sur la météo ou sur les départs
 ouvre leur détail, un toucher sur le plat ouvre sa fiche, et le bouton "Menu de la
 semaine" ouvre le menu. Le bouton "Ajouter aux courses" ajoute un article à la
-prochaine liste de courses, et "Éteindre l'écran" met l'écran en veille.
+prochaine liste de courses, "Radio" joue France Inter, FIP ou Mon petit France Inter
+en direct, et "Éteindre l'écran" met l'écran en veille (et arrête la radio).
 
 ## Lancer sur le Mac
 
@@ -82,5 +83,7 @@ reste affichée si un service ne répond pas.
   répètent calculées par Google).
 - Courses : API GitHub (contenu d'un fichier), avec relecture du `sha` avant chaque
   écriture.
+- Radio : flux en direct de Radio France (MP3 du serveur icecast, HLS publié par
+  Radio France en secours), pour une écoute privée.
 - Pictogrammes météo : https://github.com/metno/weathericons, licence MIT, copyright
   (c) 2015-2017 Yr. Texte de la licence dans `web/meteo/LICENSE`.

@@ -731,6 +731,153 @@ async function chargerAgenda() {
   setTimeout(chargerAgenda, attente);
 }
 
+// --- Radio en direct (D-032) ----------------------------------------------------------
+
+// Le son continue quand la page revient seule à l'accueil (D-020) : la balise audio
+// est hors des vues. Il s'arrête quand on éteint l'écran (voir eteindre()).
+const PAS_DE_VOLUME = 0.1;
+const NB_RECONNEXIONS = 3;
+const ATTENTE_RECONNEXION_MS = 5000;
+
+const radio = {
+  stations: [],
+  station: null, // station en écoute, ou null
+  essai: 0, // 0 : flux MP3 ; 1 : flux de secours (HLS)
+  reconnexions: 0,
+};
+
+function son() {
+  return $("radio-son");
+}
+
+function afficherRadio(texte) {
+  $("radio-etat").textContent = texte;
+  for (const bouton of $("radio-stations").querySelectorAll("button")) {
+    bouton.classList.toggle("en-ecoute", radio.station !== null && bouton.dataset.id === radio.station.identifiant);
+  }
+  $("bouton-radio").textContent = radio.station ? `Radio : ${radio.station.nom}` : "Radio";
+  $("radio-volume").textContent = `Volume ${Math.round(son().volume * 100)} %`;
+}
+
+function lireStation(station) {
+  radio.station = station;
+  radio.essai = 0;
+  radio.reconnexions = 0;
+  brancher();
+}
+
+function brancher() {
+  const station = radio.station;
+  if (!station) return;
+  const audio = son();
+  audio.src = radio.essai === 0 ? station.flux : station.secours;
+  afficherRadio(`Connexion à ${station.nom}…`);
+  audio.play().catch(() => {
+    // L'erreur détaillée arrive par l'événement "error" de la balise audio.
+  });
+}
+
+function arreterRadio() {
+  radio.station = null;
+  const audio = son();
+  audio.pause();
+  // Sans source, le navigateur coupe aussi le téléchargement du flux.
+  audio.removeAttribute("src");
+  audio.load();
+  afficherRadio("Arrêtée.");
+}
+
+function changerVolume(ecart) {
+  const audio = son();
+  audio.volume = Math.min(1, Math.max(0, Math.round((audio.volume + ecart) * 10) / 10));
+  try {
+    localStorage.setItem("volume-radio", String(audio.volume));
+  } catch (erreur) {
+    // Sans stockage local, le volume revient à 50 % au prochain chargement.
+  }
+  afficherRadio($("radio-etat").textContent);
+}
+
+son().addEventListener("playing", () => {
+  if (radio.station) afficherRadio(`En écoute : ${radio.station.nom}`);
+  radio.reconnexions = 0;
+});
+son().addEventListener("waiting", () => {
+  if (radio.station) afficherRadio(`Chargement de ${radio.station.nom}…`);
+});
+son().addEventListener("error", () => {
+  if (!radio.station) return; // erreur due à l'arrêt : rien à faire
+  if (radio.essai === 0) {
+    radio.essai = 1; // le MP3 ne répond pas : flux de secours
+    brancher();
+    return;
+  }
+  reconnecterPlusTard();
+});
+// Un direct ne finit jamais : s'il s'arrête, c'est une coupure du réseau.
+son().addEventListener("ended", () => {
+  if (radio.station) reconnecterPlusTard();
+});
+
+function reconnecterPlusTard() {
+  if (!radio.station) return;
+  if (radio.reconnexions >= NB_RECONNEXIONS) {
+    const nom = radio.station.nom;
+    arreterRadio();
+    afficherRadio(`${nom} ne répond pas. Réessaie plus tard.`);
+    return;
+  }
+  radio.reconnexions += 1;
+  afficherRadio(`${radio.station.nom} coupée, nouvel essai dans 5 secondes…`);
+  const station = radio.station;
+  setTimeout(() => {
+    if (radio.station === station) {
+      radio.essai = 0;
+      brancher();
+    }
+  }, ATTENTE_RECONNEXION_MS);
+}
+
+async function chargerStations() {
+  try {
+    const reponse = await fetch("/api/radio", { cache: "no-store" });
+    if (!reponse.ok) throw new Error(`HTTP ${reponse.status}`);
+    radio.stations = (await reponse.json()).stations;
+  } catch (erreur) {
+    $("radio-etat").textContent = "Serveur local injoignable : stations inconnues.";
+    return;
+  }
+  $("radio-stations").replaceChildren(
+    ...radio.stations.map((station) => {
+      const bouton = element("button", "radio-station", station.nom);
+      bouton.type = "button";
+      bouton.dataset.id = station.identifiant;
+      bouton.addEventListener("click", () => lireStation(station));
+      return bouton;
+    }),
+  );
+  afficherRadio($("radio-etat").textContent);
+}
+
+{
+  let volume = 0.5;
+  try {
+    const garde = parseFloat(localStorage.getItem("volume-radio"));
+    if (!Number.isNaN(garde)) volume = Math.min(1, Math.max(0, garde));
+  } catch (erreur) {
+    // Pas de stockage local : 50 %.
+  }
+  son().volume = volume;
+}
+
+$("radio-arreter").addEventListener("click", arreterRadio);
+$("radio-moins").addEventListener("click", () => changerVolume(-PAS_DE_VOLUME));
+$("radio-plus").addEventListener("click", () => changerVolume(PAS_DE_VOLUME));
+$("bouton-radio").addEventListener("click", (evenement) => {
+  evenement.stopPropagation();
+  ouvrirVue("vue-radio");
+});
+
 // --- Éteindre et rallumer l'écran ------------------------------------------------------
 
 // Le premier toucher sur l'écran noir rallume seulement. L'écran noir reste en place
@@ -748,6 +895,8 @@ function montrerVeille(eteint) {
 }
 
 async function eteindre() {
+  // D-032 : la radio s'arrête quand on éteint l'écran.
+  arreterRadio();
   // D-020 : l'écran éteint revient à l'accueil ; au rallumage, on voit l'accueil.
   while (pileDesVues.length > 0) fermerVue();
   montrerVeille(true);
@@ -935,6 +1084,7 @@ $("bouton-courses").addEventListener("click", (evenement) => {
 });
 
 construireClavier();
+chargerStations();
 
 // --- Démarrage -------------------------------------------------------------------------
 

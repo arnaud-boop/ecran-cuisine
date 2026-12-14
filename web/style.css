@@ -827,6 +827,10 @@ button {
   align-self: center;
 }
 
+.bouton-radio {
+  align-self: center;
+}
+
 .bouton-eteindre {
   align-self: center;
 }
@@ -938,4 +942,50 @@ button {
 .courses-date {
   color: var(--discret);
   font-size: 0.9rem;
+}
+
+/* Radio (présentation à revoir à la 4j) */
+
+.radio-stations {
+  display: grid;
+  gap: 0.6em;
+  margin-top: var(--espace);
+}
+
+.radio-station {
+  padding: 0.8em 1em;
+  border: none;
+  border-radius: var(--rayon);
+  background: var(--carte);
+  box-shadow: var(--ombre);
+  font-size: 1.4rem;
+  text-align: left;
+}
+
+.radio-station.en-ecoute {
+  outline: 3px solid var(--texte);
+  font-weight: 600;
+}
+
+.radio-etat {
+  margin: 1em 0;
+  font-size: 1.2rem;
+}
+
+.radio-commandes {
+  display: flex;
+  align-items: center;
+  gap: 0.8em;
+  flex-wrap: wrap;
+}
+
+.radio-commandes .bouton-lien {
+  font-size: 1.1rem;
+  padding: 0.6em 1em;
+}
+
+.radio-volume {
+  min-width: 7em;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
 }
