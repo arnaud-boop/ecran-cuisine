@@ -10,12 +10,14 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import urllib.parse
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from . import NOM_APPLICATION, VERSION
+from .agenda import ServiceAgenda
 from .meteo import ServiceMeteo
 from .reglages import RACINE
 from .repas import FORME_SLUG, ServiceRepas
@@ -49,11 +51,13 @@ class ServeurEcran(ThreadingHTTPServer):
         meteo: ServiceMeteo,
         transports: ServiceTransports,
         repas: ServiceRepas,
+        agenda: ServiceAgenda,
         dossier_web: Path = DOSSIER_WEB,
     ) -> None:
         self.meteo = meteo
         self.transports = transports
         self.repas = repas
+        self.agenda = agenda
         self.dossier_web = dossier_web.resolve()
         super().__init__((ADRESSE, port), Gestionnaire)
 
@@ -106,6 +110,19 @@ class Gestionnaire(BaseHTTPRequestHandler):
             return
         if chemin == "/api/transports":
             self._envoyer_json(self.server.transports.etat_pour_la_page())
+            return
+        if chemin == "/api/agenda":
+            self._envoyer_json(self.server.agenda.etat_pour_la_page())
+            return
+        if chemin == "/api/agenda/mois":
+            demande = urllib.parse.parse_qs(adresse.query).get("mois", [""])[0]
+            trouve = re.fullmatch(r"(\d{4})-(\d{2})", demande)
+            try:
+                if trouve is None:
+                    raise ValueError(demande)
+                self._envoyer_json(self.server.agenda.mois(int(trouve[1]), int(trouve[2])))
+            except ValueError:
+                self._envoyer_json({"erreur": "Mois invalide, forme attendue : 2027-04."}, HTTPStatus.BAD_REQUEST)
             return
         if chemin == "/api/repas":
             self._envoyer_json(self.server.repas.etat_pour_la_page())

@@ -37,6 +37,12 @@ PREFIXE_DEPOT_EXEMPLE = "exemple/"
 INTERVALLE_REPAS = (15, 30)  # minutes entre deux lectures du menu
 INTERVALLE_REPAS_PAR_DEFAUT = 15
 
+# Agenda : identifiant de l'agenda Google ("primary" : l'agenda principal du compte
+# autorisé). Les fichiers d'accès Google sont dans local/ (voir ecran/agenda.py).
+FORME_AGENDA = re.compile(r"[A-Za-z0-9._@+-]+")
+INTERVALLE_AGENDA = (2, 30)  # minutes entre deux lectures
+INTERVALLE_AGENDA_PAR_DEFAUT = 5
+
 
 class ErreurReglages(Exception):
     """Réglage absent ou invalide. Le message s'adresse à la personne qui règle l'écran."""
@@ -101,11 +107,22 @@ class ReglagesRepas:
 
 
 @dataclass(frozen=True)
+class ReglagesAgenda:
+    agenda: str  # identifiant de l'agenda Google ; vide : pas d'agenda
+    intervalle: int  # minutes
+
+    @property
+    def configure(self) -> bool:
+        return bool(self.agenda)
+
+
+@dataclass(frozen=True)
 class Reglages:
     port: int
     meteo: ReglagesMeteo
     transports: ReglagesTransports
     repas: ReglagesRepas
+    agenda: ReglagesAgenda
     dossier_cache: Path
 
 
@@ -141,8 +158,29 @@ def lire(chemin: Path = FICHIER_LOCAL) -> Reglages:
         ),
         transports=_transports(donnees.get("transports")),
         repas=_repas(donnees.get("repas")),
+        agenda=_agenda(donnees.get("agenda")),
         dossier_cache=chemin.parent / "cache",
     )
+
+
+def _agenda(section: object) -> ReglagesAgenda:
+    """Section [agenda], facultative : sans elle, le bloc Agenda reste vide."""
+    if section is None:
+        return ReglagesAgenda("", INTERVALLE_AGENDA_PAR_DEFAUT)
+    if not isinstance(section, dict):
+        raise ErreurReglages("[agenda] doit être une section.")
+    agenda = _texte(section, "agenda", "agenda") or "primary"
+    if not FORME_AGENDA.fullmatch(agenda):
+        raise ErreurReglages('[agenda] agenda contient des caractères non prévus (par exemple "primary").')
+    intervalle = section.get("intervalle", INTERVALLE_AGENDA_PAR_DEFAUT)
+    minimum, maximum = INTERVALLE_AGENDA
+    if not isinstance(intervalle, int) or isinstance(intervalle, bool) or not (
+        minimum <= intervalle <= maximum
+    ):
+        raise ErreurReglages(
+            f"[agenda] intervalle doit être un nombre de minutes entre {minimum} et {maximum}."
+        )
+    return ReglagesAgenda(agenda, intervalle)
 
 
 def _repas(section: object) -> ReglagesRepas:

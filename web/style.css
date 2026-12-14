@@ -676,13 +676,146 @@ button {
   vertical-align: top;
 }
 
-/* Blocs des sous-étapes suivantes */
+/* Agenda du jour */
 
 .agenda {
   grid-area: agenda;
+  display: flex;
+  flex-direction: column;
 }
 
-.a-venir p {
+.agenda-liste {
+  list-style: none;
   margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5em;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.evenement {
+  display: grid;
+  grid-template-columns: 7.5em 1fr;
+  gap: 0.8em;
+  align-items: baseline;
+  font-size: 1.2rem;
+}
+
+.evenement-heure {
   color: var(--discret);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.evenement-titre {
+  font-weight: 500;
+}
+
+.evenement {
+  cursor: pointer;
+}
+
+.evenement.termine {
+  opacity: 0.45;
+}
+
+/* Vue "À venir" et détail d'un événement */
+
+.a-venir-jour .agenda-liste {
+  padding: 0.6em 1em;
+  background: var(--carte);
+  border-radius: var(--rayon);
+  box-shadow: var(--ombre);
+}
+
+.evenement-detail {
+  max-width: 50em;
+  font-size: 1.2rem;
+  line-height: 1.45;
+}
+
+.evenement-quand {
+  margin: 1em 0;
+  font-size: 1.3rem;
+  font-weight: 600;
+}
+
+.evenement-detail p {
+  margin: 0.3em 0 0.8em;
+}
+
+.evenement-description {
+  white-space: pre-line;
+}
+
+/* Vue "Mois" (présentation à revoir à la 4h) */
+
+.mois-navigation {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.6em;
+  margin: var(--espace) 0;
+}
+
+.mois-navigation .bouton-lien {
+  font-size: 1.1rem;
+  padding: 0.6em 1em;
+}
+
+.mois-grille {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 0.3em;
+}
+
+.mois-entete {
+  text-align: center;
+  color: var(--discret);
+  font-size: 0.9rem;
+}
+
+.mois-jour {
+  min-height: 3.4em;
+  padding: 0.3em;
+  border-radius: 0.5em;
+  background: var(--carte);
+  box-shadow: var(--ombre);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  cursor: pointer;
+}
+
+.mois-numero {
+  font-size: 1.2rem;
+  font-weight: 600;
+}
+
+.mois-nombre {
+  font-size: 0.75rem;
+  color: var(--pluie);
+}
+
+.mois-jour.aujourdhui {
+  outline: 2px solid var(--titre);
+}
+
+.mois-jour.choisi {
+  background: var(--doux);
+  outline: 2px solid var(--texte);
+}
+
+.mois-jour-evenements {
+  margin-top: 0.4em;
+}
+
+.agenda[data-etat="ancienne"] .agenda-etat,
+.agenda[data-etat="indisponible"] .agenda-etat,
+.agenda[data-etat="reglage"] .agenda-etat {
+  color: var(--alerte);
+  font-weight: 600;
 }

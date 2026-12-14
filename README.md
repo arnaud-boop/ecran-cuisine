@@ -8,8 +8,9 @@ jeton. Les réglages de la maison vont dans `local/`, ignoré par Git. Le carnet
 du projet est dans un dépôt privé séparé.
 
 État : la page affiche l'heure, la météo, les prochains départs des transports en
-commun et le dîner du soir. Un toucher sur le plat ouvre sa fiche, et le bouton "Menu
-de la semaine" ouvre le menu. L'agenda arrive dans une étape suivante.
+commun, le dîner du soir et l'agenda du jour. Un toucher sur la météo ou sur les départs
+ouvre leur détail, un toucher sur le plat ouvre sa fiche, et le bouton "Menu de la
+semaine" ouvre le menu.
 
 ## Lancer sur le Mac
 
@@ -24,6 +25,17 @@ Il faut Python 3.13 ou plus récent (python.org). Aucun paquet à installer.
 Pour arrêter : Ctrl+C dans la fenêtre du Terminal.
 
 Sans le lanceur : `python3 serveur.py`, puis ouvrir l'adresse affichée.
+
+## Agenda Google (une fois)
+
+1. Créer un client OAuth de type "Desktop app" en mode "Personal", avec le compte
+   propriétaire de l'agenda, et activer l'API Google Calendar.
+2. Ranger le fichier téléchargé ("Download JSON") sous `local/google-client.json`.
+3. Dans l'application Terminal : `python3.13 autoriser_agenda.py`, puis autoriser
+   l'accès dans le navigateur. Le jeton est écrit dans `local/google-jeton.json`.
+
+L'écran demande une seule permission : voir les événements des agendas dont le compte
+est propriétaire.
 
 ## Tests
 
@@ -51,5 +63,7 @@ reste affichée si un service ne répond pas.
   (`content/recettes/<slug>.md`) d'un dépôt GitHub public, lus en lecture seule sur
   raw.githubusercontent.com. Le dépôt et sa branche se règlent dans
   `local/reglages.toml`, section `[repas]`.
+- Agenda : API Google Calendar (événements du jour, occurrences des événements qui se
+  répètent calculées par Google).
 - Pictogrammes météo : https://github.com/metno/weathericons, licence MIT, copyright
   (c) 2015-2017 Yr. Texte de la licence dans `web/meteo/LICENSE`.

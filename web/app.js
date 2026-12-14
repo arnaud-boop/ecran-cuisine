@@ -529,6 +529,197 @@ async function chargerRepas() {
 
 $("bouton-menu").addEventListener("click", () => ouvrirVue("vue-menu"));
 
+// --- Agenda du jour --------------------------------------------------------------------
+
+const RELECTURE_AGENDA_MS = 60 * 1000;
+
+let dernierAgenda = null;
+
+// Une ligne d'événement. Un toucher ouvre son détail (heure de fin, lieu, description).
+function ligneEvenement(evenement) {
+  const ligne = element("li", evenement.termine ? "evenement termine" : "evenement");
+  ligne.append(
+    element("span", "evenement-heure", evenement.heure),
+    element("span", "evenement-titre", evenement.titre),
+  );
+  ligne.addEventListener("click", (clic) => {
+    clic.stopPropagation(); // le bloc lui-même ouvre la vue "À venir"
+    ouvrirEvenement(evenement);
+  });
+  return ligne;
+}
+
+function ouvrirEvenement(evenement) {
+  $("evenement-titre").textContent = evenement.titre;
+  $("evenement-quand").textContent = evenement.quand;
+  $("evenement-lieu").textContent = evenement.lieu;
+  $("evenement-lieu-zone").hidden = !evenement.lieu;
+  $("evenement-description").textContent = evenement.description;
+  $("evenement-description-zone").hidden = !evenement.description;
+  ouvrirVue("vue-evenement");
+}
+
+function afficherAVenir() {
+  const agenda = dernierAgenda;
+  if (!agenda) return;
+  $("a-venir-etat").textContent = agenda.message;
+  const zone = $("a-venir-jours");
+  if (agenda.a_venir.length === 0) {
+    zone.replaceChildren(element("p", "vide", "Rien de prévu dans les 7 prochains jours."));
+    return;
+  }
+  zone.replaceChildren(
+    ...agenda.a_venir.map((jour) => {
+      const bloc = element("section", "a-venir-jour");
+      const liste = element("ul", "agenda-liste");
+      liste.append(...jour.evenements.map(ligneEvenement));
+      bloc.append(element("h3", "vue-titre", jour.jour), liste);
+      return bloc;
+    }),
+  );
+}
+
+function afficherAgenda(agenda) {
+  dernierAgenda = agenda;
+  $("agenda").dataset.etat = agenda.etat;
+  $("agenda-etat").textContent = agenda.message;
+  if (!$("vue-a-venir").hidden) afficherAVenir();
+  const liste = $("agenda-liste");
+  if (agenda.evenements.length === 0) {
+    const vide = agenda.etat === "ok" ? "Rien de prévu aujourd'hui." : "";
+    liste.replaceChildren(...(vide ? [element("li", "vide", vide)] : []));
+    return;
+  }
+  liste.replaceChildren(...agenda.evenements.map(ligneEvenement));
+}
+
+// --- Vue "Mois" : tout l'agenda, passé et avenir, un mois à la fois -------------------
+
+const JOURS_COURTS = ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"];
+
+let moisAffiche = null; // { annee, mois } avec mois de 1 à 12
+let jourChoisi = null; // "2027-04-04"
+let dernierMois = null;
+let numeroDeDemande = 0;
+
+function moisDAujourdhui() {
+  // Date du jour à Oslo, quel que soit le réglage de la machine.
+  const [annee, mois, jour] = new Intl.DateTimeFormat("sv-SE", { timeZone: FUSEAU })
+    .format(new Date())
+    .split("-")
+    .map(Number);
+  return { annee, mois, jour };
+}
+
+function cleDuMois({ annee, mois }) {
+  return `${String(annee).padStart(4, "0")}-${String(mois).padStart(2, "0")}`;
+}
+
+function decalerMois(ecart) {
+  let mois = moisAffiche.mois + ecart;
+  let annee = moisAffiche.annee;
+  while (mois < 1) { mois += 12; annee -= 1; }
+  while (mois > 12) { mois -= 12; annee += 1; }
+  chargerMois({ annee, mois }, null);
+}
+
+function afficherJourChoisi() {
+  const donnees = dernierMois;
+  const jour = donnees && donnees.jours.find((j) => j.date === jourChoisi);
+  for (const case_ of $("mois-grille").querySelectorAll(".mois-jour")) {
+    case_.classList.toggle("choisi", case_.dataset.date === jourChoisi);
+  }
+  if (!jour) {
+    $("mois-jour-titre").textContent = "";
+    $("mois-jour-evenements").replaceChildren();
+    return;
+  }
+  $("mois-jour-titre").textContent = jour.titre;
+  $("mois-jour-evenements").replaceChildren(
+    ...(jour.evenements.length > 0
+      ? jour.evenements.map(ligneEvenement)
+      : [element("li", "vide", "Rien de prévu ce jour-là.")]),
+  );
+}
+
+function afficherMois(donnees) {
+  dernierMois = donnees;
+  $("mois-titre").textContent = donnees.titre;
+  $("mois-etat").textContent = donnees.message;
+  const grille = $("mois-grille");
+  const cases = JOURS_COURTS.map((nom) => element("li", "mois-entete", nom));
+  for (let i = 0; i < donnees.decalage; i += 1) cases.push(element("li", "mois-vide"));
+  for (const jour of donnees.jours) {
+    const case_ = element("li", "mois-jour");
+    case_.dataset.date = jour.date;
+    if (jour.aujourdhui) case_.classList.add("aujourdhui");
+    case_.append(element("span", "mois-numero", String(jour.numero)));
+    const nombre = jour.evenements.length;
+    if (nombre > 0) case_.append(element("span", "mois-nombre", nombre === 1 ? "1 évén." : `${nombre} évén.`));
+    case_.addEventListener("click", () => {
+      jourChoisi = jour.date;
+      afficherJourChoisi();
+    });
+    cases.push(case_);
+  }
+  grille.replaceChildren(...cases);
+  afficherJourChoisi();
+}
+
+async function chargerMois(mois, jour) {
+  moisAffiche = mois;
+  jourChoisi = jour;
+  const demande = (numeroDeDemande += 1);
+  $("mois-titre").textContent = cleDuMois(mois);
+  $("mois-etat").textContent = "Chargement du mois…";
+  try {
+    const reponse = await fetch(`/api/agenda/mois?mois=${cleDuMois(mois)}`, { cache: "no-store" });
+    if (!reponse.ok) throw new Error(`HTTP ${reponse.status}`);
+    const donnees = await reponse.json();
+    if (demande !== numeroDeDemande) return; // un autre mois a été demandé entre-temps
+    afficherMois(donnees);
+  } catch (erreur) {
+    if (demande !== numeroDeDemande) return;
+    $("mois-etat").textContent = "Serveur local injoignable.";
+  }
+}
+
+function ouvrirMoisCourant() {
+  const { annee, mois, jour } = moisDAujourdhui();
+  const date = `${cleDuMois({ annee, mois })}-${String(jour).padStart(2, "0")}`;
+  chargerMois({ annee, mois }, date);
+}
+
+$("bouton-mois").addEventListener("click", () => {
+  ouvrirMoisCourant();
+  ouvrirVue("vue-mois");
+});
+$("mois-precedent").addEventListener("click", () => decalerMois(-1));
+$("mois-suivant").addEventListener("click", () => decalerMois(1));
+$("mois-aujourdhui").addEventListener("click", ouvrirMoisCourant);
+
+$("agenda").addEventListener("click", () => {
+  if (!dernierAgenda || !["ok", "ancienne"].includes(dernierAgenda.etat)) return;
+  afficherAVenir();
+  ouvrirVue("vue-a-venir");
+});
+
+async function chargerAgenda() {
+  let attente = RELECTURE_AGENDA_MS;
+  try {
+    const reponse = await fetch("/api/agenda", { cache: "no-store" });
+    if (!reponse.ok) throw new Error(`HTTP ${reponse.status}`);
+    const agenda = await reponse.json();
+    afficherAgenda(agenda);
+    if (agenda.etat === "attente") attente = RELECTURE_DEMARRAGE_MS;
+  } catch (erreur) {
+    $("agenda").dataset.etat = "indisponible";
+    $("agenda-etat").textContent = "Serveur local injoignable.";
+    attente = RELECTURE_APRES_ERREUR_MS;
+  }
+  setTimeout(chargerAgenda, attente);
+}
+
 // --- Démarrage -------------------------------------------------------------------------
 
 // Écran tactile : pas de menu contextuel au toucher long.
@@ -538,5 +729,6 @@ afficherHorloge();
 chargerMeteo();
 chargerTransports();
 chargerRepas();
+chargerAgenda();
 // Le compte à rebours avance entre deux lectures, sans nouvel appel au serveur.
 setInterval(afficherTransports, 10 * 1000);

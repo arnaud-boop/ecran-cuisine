@@ -126,6 +126,19 @@ arrets = [
                 with self.assertRaisesRegex(ErreurReglages, r"\[repas\]"):
                     lire(self.ecrire(MINIMUM + "\n[repas]\n" + section + "\n"))
 
+    def test_agenda(self):
+        self.assertEqual(lire(FICHIER_EXEMPLE).agenda.agenda, "primary")
+        self.assertFalse(lire(self.ecrire(MINIMUM)).agenda.configure)
+        agenda = lire(self.ecrire(MINIMUM + "\n[agenda]\nintervalle = 10\n")).agenda
+        self.assertTrue(agenda.configure)
+        self.assertEqual((agenda.agenda, agenda.intervalle), ("primary", 10))
+
+    def test_agenda_valeurs_refusees(self):
+        for section in ('agenda = "un agenda"', "intervalle = 1"):
+            with self.subTest(section=section):
+                with self.assertRaisesRegex(ErreurReglages, r"\[agenda\]"):
+                    lire(self.ecrire(MINIMUM + "\n[agenda]\n" + section + "\n"))
+
     def test_contact_valide(self):
         def meteo(contact: str) -> ReglagesMeteo:
             return ReglagesMeteo(60.0, 11.0, None, contact)
