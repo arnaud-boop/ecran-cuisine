@@ -41,9 +41,16 @@ def requete_post_json(
     url: str, entetes: dict[str, str], donnees: object, delai: float = DELAI_SECONDES
 ) -> Reponse:
     """Envoie un POST avec un corps JSON. Mêmes règles que requete_get."""
+    return requete_json("POST", url, entetes, donnees, delai)
+
+
+def requete_json(
+    methode: str, url: str, entetes: dict[str, str], donnees: object, delai: float = DELAI_SECONDES
+) -> Reponse:
+    """Envoie une requête (POST, PUT...) avec un corps JSON. Mêmes règles que requete_get."""
     corps = json.dumps(donnees).encode("utf-8")
     entetes = {**entetes, "Content-Type": "application/json"}
-    return _envoyer(urllib.request.Request(url, data=corps, headers=entetes, method="POST"), delai)
+    return _envoyer(urllib.request.Request(url, data=corps, headers=entetes, method=methode), delai)
 
 
 def requete_post_formulaire(

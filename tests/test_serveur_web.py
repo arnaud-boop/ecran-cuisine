@@ -31,6 +31,30 @@ class FauxAgenda:
         return {"etat": "ok", "mois": f"{annee:04d}-{mois:02d}", "jours": []}
 
 
+class FauxCourses:
+    def __init__(self) -> None:
+        self.articles: list[dict] = []
+        self.relectures = 0
+
+    def actualiser(self, forcer: bool = False) -> bool:
+        self.relectures += 1
+        return True
+
+    def etat_pour_la_page(self) -> dict:
+        return {"etat": "ok", "message": "Liste lue à 10:00.", "articles": list(self.articles)}
+
+    def ajouter(self, texte: object) -> dict:
+        from ecran.courses import nettoyer_article
+
+        article = nettoyer_article(texte)
+        self.articles.append({"texte": article, "date": "14/12/2026"})
+        return {**self.etat_pour_la_page(), "ok": True, "annonce": f"Ajouté : {article}."}
+
+    def retirer(self, texte: object, date: object) -> dict:
+        self.articles = [a for a in self.articles if (a["texte"], a["date"]) != (texte, date)]
+        return {**self.etat_pour_la_page(), "ok": True, "annonce": f"Retiré : {texte}."}
+
+
 class FauxRepas:
     def etat_pour_la_page(self) -> dict:
         return {"etat": "ok", "message": "Menu lu à 12:40.", "ce_soir": None, "semaine": []}
@@ -43,7 +67,10 @@ class TestServeurWeb(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.ecran = Ecran(RetroeclairageSimule(), [])
-        cls.serveur = ServeurEcran(0, FausseMeteo(), FauxTransports(), FauxRepas(), FauxAgenda(), cls.ecran)  # port 0 : un port libre au hasard
+        cls.courses = FauxCourses()
+        cls.serveur = ServeurEcran(
+            0, FausseMeteo(), FauxTransports(), FauxRepas(), FauxAgenda(), cls.ecran, cls.courses
+        )  # port 0 : un port libre au hasard
         cls.fil = threading.Thread(target=cls.serveur.serve_forever, daemon=True)
         cls.fil.start()
 
@@ -53,13 +80,20 @@ class TestServeurWeb(unittest.TestCase):
         cls.serveur.server_close()
 
     def get(
-        self, chemin: str, hote: str | None = None, methode: str = "GET", origine: str | None = None
+        self,
+        chemin: str,
+        hote: str | None = None,
+        methode: str = "GET",
+        origine: str | None = None,
+        corps: bytes | None = None,
     ) -> tuple[int, dict, bytes]:
         connexion = http.client.HTTPConnection("127.0.0.1", self.serveur.port, timeout=5)
         entetes = {"Host": hote} if hote else {}
         if origine:
             entetes["Origin"] = origine
-        connexion.request(methode, chemin, headers=entetes)
+        if corps is not None:
+            entetes["Content-Type"] = "application/json"
+        connexion.request(methode, chemin, body=corps, headers=entetes)
         reponse = connexion.getresponse()
         resultat = (reponse.status, dict(reponse.getheaders()), reponse.read())
         connexion.close()
@@ -124,6 +158,33 @@ class TestServeurWeb(unittest.TestCase):
     def test_action_inconnue(self):
         self.assertEqual(self.get("/api/ecran/exploser", methode="POST")[0], 404)
         self.assertEqual(self.get("/api/ecran/eteindre")[0], 404)  # GET : pas une action
+
+    def test_courses_ajouter_puis_retirer(self):
+        statut, _, reponse = self.get("/api/courses/ajouter", methode="POST", corps=json.dumps({"article": " lait "}).encode())
+        resultat = json.loads(reponse)
+        self.assertEqual((statut, resultat["ok"], resultat["annonce"]), (200, True, "Ajouté : lait."))
+        self.assertEqual(json.loads(self.get("/api/courses")[2])["articles"], [{"texte": "lait", "date": "14/12/2026"}])
+        corps = json.dumps({"texte": "lait", "date": "14/12/2026"}).encode()
+        resultat = json.loads(self.get("/api/courses/retirer", methode="POST", corps=corps)[2])
+        self.assertEqual(resultat["articles"], [])
+
+    def test_courses_article_vide(self):
+        resultat = json.loads(self.get("/api/courses/ajouter", methode="POST", corps=b'{"article": "  "}')[2])
+        self.assertFalse(resultat["ok"])
+        self.assertIn("vide", resultat["annonce"])
+
+    def test_courses_relecture_demandee_par_la_page(self):
+        avant = self.courses.relectures
+        self.get("/api/courses?relire=1")
+        self.get("/api/courses")
+        self.assertEqual(self.courses.relectures, avant + 1)
+
+    def test_courses_corps_refuse(self):
+        self.assertEqual(self.get("/api/courses/ajouter", methode="POST", corps=b"pas du json")[0], 400)
+        self.assertEqual(self.get("/api/courses/ajouter", methode="POST", corps=b"[1]")[0], 400)
+        self.assertEqual(self.get("/api/courses/ajouter", methode="POST", corps=b"x" * 5000)[0], 413)
+        origine = "https://site-pirate.invalid"
+        self.assertEqual(self.get("/api/courses/ajouter", methode="POST", origine=origine, corps=b"{}")[0], 403)
 
     def test_route_repas(self):
         statut, _, corps = self.get("/api/repas")

@@ -12,6 +12,7 @@
     <header class="bloc entete">
       <div class="horloge" id="horloge">--:--</div>
       <div class="date" id="date"></div>
+      <button type="button" class="bouton-lien bouton-courses" id="bouton-courses">Ajouter aux courses</button>
       <button type="button" class="bouton-lien bouton-eteindre" id="bouton-eteindre">Éteindre l'écran</button>
     </header>
 
@@ -66,6 +67,22 @@
       <span id="detail-meteo-etat"></span>
       <span class="credit">Data from MET Norway</span>
     </p>
+  </div>
+
+  <div class="vue" id="vue-courses" hidden>
+    <header class="vue-entete">
+      <h2>Ajouter aux courses</h2>
+      <button type="button" class="bouton-fermer" data-fermer>Fermer</button>
+    </header>
+    <form class="courses-saisie" id="courses-formulaire" autocomplete="off">
+      <input type="text" id="courses-article" maxlength="80" placeholder="Article à acheter" aria-label="Article à acheter">
+      <button type="submit" class="bouton-ajouter" id="courses-ajouter">Ajouter</button>
+    </form>
+    <p class="courses-annonce" id="courses-annonce" role="status"></p>
+    <div class="clavier" id="clavier" aria-label="Clavier"></div>
+    <h3 class="vue-titre">Déjà dans la liste</h3>
+    <ul class="courses-liste" id="courses-liste"></ul>
+    <p class="pied"><span id="courses-etat"></span></p>
   </div>
 
   <div class="vue" id="vue-a-venir" hidden>

@@ -64,3 +64,15 @@ intervalle = 5
 # Raspberry Pi seulement (étape 6) : fichier du rétroéclairage, coupé quand l'écran est
 # éteint. Sans cette ligne, l'extinction est simulée par un écran noir dans la page.
 # retroeclairage = "/sys/class/backlight/<écran>/bl_power"
+
+[courses]
+# Dépôt GitHub privé où l'écran écrit les articles à acheter, "propriétaire/nom".
+# Tant que le dépôt commence par "exemple/", l'écran n'écrit rien.
+# Le jeton GitHub se range une fois avec : python3.13 ranger_jeton_github.py
+depot = "exemple/cuisine-courses"
+
+# Fichier de la liste dans ce dépôt.
+fichier = "courses.md"
+
+# Minutes entre deux relectures de la liste (entre 1 et 30).
+intervalle = 5

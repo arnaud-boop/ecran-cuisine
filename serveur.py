@@ -19,6 +19,7 @@ import subprocess
 import threading
 
 from ecran.agenda import ServiceAgenda
+from ecran.courses import ServiceCourses
 from ecran.meteo import ServiceMeteo
 from ecran.reglages import ErreurReglages, lire
 from ecran.repas import ServiceRepas
@@ -59,8 +60,9 @@ def main() -> int:
     agenda = ServiceAgenda(reglages.agenda, fichier_cache=reglages.dossier_cache / "agenda.json")
     # Éteint, l'écran arrête seulement les lectures d'Entur (D-019).
     ecran = Ecran(creer_retroeclairage(reglages.retroeclairage), [transports])
+    courses = ServiceCourses(reglages.courses)
     try:
-        serveur = ServeurEcran(reglages.port, meteo, transports, repas, agenda, ecran)
+        serveur = ServeurEcran(reglages.port, meteo, transports, repas, agenda, ecran, courses)
     except OSError as erreur:
         print(f"Le port {reglages.port} est déjà pris ? ({erreur})", file=sys.stderr)
         return 1
@@ -71,6 +73,7 @@ def main() -> int:
     transports.demarrer()
     repas.demarrer()
     agenda.demarrer()
+    courses.demarrer()
     if arguments.ouvrir:
         threading.Thread(target=ouvrir_dans_le_navigateur, args=(url,), daemon=True).start()
 
@@ -83,6 +86,7 @@ def main() -> int:
         transports.arreter()
         repas.arreter()
         agenda.arreter()
+        courses.arreter()
         serveur.server_close()
     return 0
 

@@ -822,8 +822,12 @@ button {
 
 /* Éteindre et rallumer */
 
-.bouton-eteindre {
+.bouton-courses {
   margin-left: auto;
+  align-self: center;
+}
+
+.bouton-eteindre {
   align-self: center;
 }
 
@@ -838,4 +842,100 @@ button {
 
 .veille[hidden] {
   display: none;
+}
+
+/* Courses (présentation à revoir à la 4h) */
+
+.courses-saisie {
+  display: flex;
+  gap: 0.6em;
+  margin-top: var(--espace);
+}
+
+.courses-saisie input {
+  flex: 1;
+  min-width: 0;
+  padding: 0.5em 0.7em;
+  font: inherit;
+  font-size: 1.3rem;
+  border: 1px solid var(--bord);
+  border-radius: 0.5em;
+  background: var(--carte);
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.bouton-ajouter {
+  padding: 0.5em 1.2em;
+  border: none;
+  border-radius: 999px;
+  background: var(--texte);
+  color: var(--carte);
+  font-size: 1.2rem;
+  font-weight: 600;
+}
+
+.bouton-ajouter:disabled {
+  opacity: 0.5;
+}
+
+.courses-annonce {
+  min-height: 1.4em;
+  margin: 0.5em 0;
+  font-size: 1.1rem;
+}
+
+.courses-annonce.erreur {
+  color: var(--alerte);
+  font-weight: 600;
+}
+
+.clavier {
+  display: grid;
+  gap: 0.35em;
+  margin: var(--espace) 0;
+}
+
+.clavier-rangee {
+  display: flex;
+  gap: 0.35em;
+}
+
+.clavier-touche {
+  flex: 1;
+  min-height: 2.6em;
+  border: none;
+  border-radius: 0.5em;
+  background: var(--carte);
+  box-shadow: var(--ombre);
+  font-size: 1.2rem;
+}
+
+.clavier-espace {
+  flex: 6;
+}
+
+.clavier-effacer {
+  flex: 3;
+}
+
+.courses-liste {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.4em;
+}
+
+.courses-article {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  align-items: center;
+  gap: 0.8em;
+  font-size: 1.2rem;
+}
+
+.courses-date {
+  color: var(--discret);
+  font-size: 0.9rem;
 }
