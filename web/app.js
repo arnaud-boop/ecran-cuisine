@@ -247,6 +247,17 @@ function afficherTransports() {
   );
 }
 
+async function chargerTransportsUneFois() {
+  try {
+    const reponse = await fetch("/api/transports", { cache: "no-store" });
+    if (!reponse.ok) return;
+    dernierTransports = await reponse.json();
+    afficherTransports();
+  } catch (erreur) {
+    // La relecture régulière prendra le relais.
+  }
+}
+
 async function chargerTransports() {
   let attente = RELECTURE_TRANSPORTS_MS;
   try {
@@ -720,12 +731,100 @@ async function chargerAgenda() {
   setTimeout(chargerAgenda, attente);
 }
 
+// --- Éteindre et rallumer l'écran ------------------------------------------------------
+
+// Le premier toucher sur l'écran noir rallume seulement. L'écran noir reste en place
+// jusqu'à la fin de ce toucher (pointerup puis click) : le click tombe sur lui et pas
+// sur le bouton qui est dessous. Les clics des 500 ms suivantes sont aussi ignorés.
+const DELAI_SANS_CLIC_MS = 500;
+const RELECTURE_DEPARTS_APRES_RALLUMAGE_MS = 1500;
+
+let rallumageEnCours = false;
+let clicsIgnoresJusqua = 0;
+
+function montrerVeille(eteint) {
+  $("veille").hidden = !eteint;
+  document.body.classList.toggle("ecran-eteint", eteint);
+}
+
+async function eteindre() {
+  // D-020 : l'écran éteint revient à l'accueil ; au rallumage, on voit l'accueil.
+  while (pileDesVues.length > 0) fermerVue();
+  montrerVeille(true);
+  try {
+    await fetch("/api/ecran/eteindre", { method: "POST" });
+  } catch (erreur) {
+    // Serveur injoignable : l'écran noir reste quand même, le rallumage réessaiera.
+  }
+}
+
+async function rallumer() {
+  dernierToucher = Date.now();
+  try {
+    await fetch("/api/ecran/allumer", { method: "POST" });
+  } catch (erreur) {
+    // Serveur injoignable : la page se rallume quand même.
+  }
+  // Le serveur relit les départs tout de suite : on les redemande juste après.
+  setTimeout(chargerTransportsUneFois, RELECTURE_DEPARTS_APRES_RALLUMAGE_MS);
+}
+
+function finDuToucherDeRallumage() {
+  if (!rallumageEnCours) return;
+  rallumageEnCours = false;
+  clicsIgnoresJusqua = Date.now() + DELAI_SANS_CLIC_MS;
+  montrerVeille(false);
+}
+
+const veille = $("veille");
+veille.addEventListener("pointerdown", (evenement) => {
+  evenement.preventDefault();
+  evenement.stopPropagation();
+  if (rallumageEnCours) return;
+  rallumageEnCours = true;
+  rallumer();
+  // Si le toucher glisse et qu'aucun click ne suit, l'écran noir part quand même.
+  setTimeout(finDuToucherDeRallumage, 800);
+});
+veille.addEventListener("click", (evenement) => {
+  evenement.preventDefault();
+  evenement.stopPropagation();
+  finDuToucherDeRallumage();
+});
+// Filet : un click qui arrive juste après le rallumage ne touche rien.
+document.addEventListener(
+  "click",
+  (evenement) => {
+    if (Date.now() < clicsIgnoresJusqua) {
+      evenement.preventDefault();
+      evenement.stopPropagation();
+    }
+  },
+  true,
+);
+
+$("bouton-eteindre").addEventListener("click", (evenement) => {
+  evenement.stopPropagation();
+  eteindre();
+});
+
+async function synchroniserEcran() {
+  // Au chargement de la page : reprendre l'état du serveur (éteint ou allumé).
+  try {
+    const reponse = await fetch("/api/ecran", { cache: "no-store" });
+    if (reponse.ok) montrerVeille(!(await reponse.json()).allume);
+  } catch (erreur) {
+    // Serveur injoignable : on reste allumé.
+  }
+}
+
 // --- Démarrage -------------------------------------------------------------------------
 
 // Écran tactile : pas de menu contextuel au toucher long.
 document.addEventListener("contextmenu", (evenement) => evenement.preventDefault());
 
 afficherHorloge();
+synchroniserEcran();
 chargerMeteo();
 chargerTransports();
 chargerRepas();

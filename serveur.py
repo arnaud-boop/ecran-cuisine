@@ -24,6 +24,7 @@ from ecran.reglages import ErreurReglages, lire
 from ecran.repas import ServiceRepas
 from ecran.serveur_web import ADRESSE, ServeurEcran
 from ecran.transports import ServiceTransports
+from ecran.veille import Ecran, creer_retroeclairage
 
 
 def ouvrir_dans_le_navigateur(url: str) -> None:
@@ -56,8 +57,10 @@ def main() -> int:
     transports = ServiceTransports(reglages.transports)
     repas = ServiceRepas(reglages.repas, fichier_cache=reglages.dossier_cache / "repas.json")
     agenda = ServiceAgenda(reglages.agenda, fichier_cache=reglages.dossier_cache / "agenda.json")
+    # Éteint, l'écran arrête seulement les lectures d'Entur (D-019).
+    ecran = Ecran(creer_retroeclairage(reglages.retroeclairage), [transports])
     try:
-        serveur = ServeurEcran(reglages.port, meteo, transports, repas, agenda)
+        serveur = ServeurEcran(reglages.port, meteo, transports, repas, agenda, ecran)
     except OSError as erreur:
         print(f"Le port {reglages.port} est déjà pris ? ({erreur})", file=sys.stderr)
         return 1

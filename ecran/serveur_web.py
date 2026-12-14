@@ -22,6 +22,7 @@ from .meteo import ServiceMeteo
 from .reglages import RACINE
 from .repas import FORME_SLUG, ServiceRepas
 from .transports import ServiceTransports
+from .veille import Ecran
 
 ADRESSE = "127.0.0.1"
 DOSSIER_WEB = RACINE / "web"
@@ -52,12 +53,14 @@ class ServeurEcran(ThreadingHTTPServer):
         transports: ServiceTransports,
         repas: ServiceRepas,
         agenda: ServiceAgenda,
+        ecran: Ecran,
         dossier_web: Path = DOSSIER_WEB,
     ) -> None:
         self.meteo = meteo
         self.transports = transports
         self.repas = repas
         self.agenda = agenda
+        self.ecran = ecran
         self.dossier_web = dossier_web.resolve()
         super().__init__((ADRESSE, port), Gestionnaire)
 
@@ -68,6 +71,10 @@ class ServeurEcran(ThreadingHTTPServer):
     @property
     def hotes_autorises(self) -> set[str]:
         return {f"127.0.0.1:{self.port}", f"localhost:{self.port}"}
+
+    @property
+    def origines_autorisees(self) -> set[str]:
+        return {f"http://{hote}" for hote in self.hotes_autorises}
 
 
 def fichier_statique(dossier_web: Path, chemin_url: str) -> Path | None:
@@ -111,6 +118,9 @@ class Gestionnaire(BaseHTTPRequestHandler):
         if chemin == "/api/transports":
             self._envoyer_json(self.server.transports.etat_pour_la_page())
             return
+        if chemin == "/api/ecran":
+            self._envoyer_json(self.server.ecran.etat())
+            return
         if chemin == "/api/agenda":
             self._envoyer_json(self.server.agenda.etat_pour_la_page())
             return
@@ -141,6 +151,28 @@ class Gestionnaire(BaseHTTPRequestHandler):
             self._envoyer_texte(HTTPStatus.NOT_FOUND, "Introuvable.")
             return
         self._envoyer(HTTPStatus.OK, fichier.read_bytes(), TYPES[fichier.suffix.lower()], "no-cache")
+
+    def do_POST(self) -> None:
+        """Actions de la page : éteindre et rallumer l'écran.
+
+        Une page d'un autre site, ouverte dans le même navigateur, pourrait envoyer un
+        POST vers 127.0.0.1 : l'en-tête Origin, quand il est présent, doit être celui de
+        l'écran.
+        """
+        origine = self.headers.get("Origin")
+        if not self._hote_autorise() or (origine is not None and origine not in self.server.origines_autorisees):
+            self._envoyer_texte(HTTPStatus.FORBIDDEN, "Adresse non autorisée.")
+            return
+        longueur = int(self.headers.get("Content-Length") or 0)
+        if longueur:
+            self.rfile.read(min(longueur, 1024))  # corps ignoré
+        chemin = urllib.parse.urlsplit(self.path).path
+        if chemin == "/api/ecran/eteindre":
+            self._envoyer_json(self.server.ecran.eteindre())
+        elif chemin == "/api/ecran/allumer":
+            self._envoyer_json(self.server.ecran.allumer())
+        else:
+            self._envoyer_texte(HTTPStatus.NOT_FOUND, "Introuvable.")
 
     def _hote_autorise(self) -> bool:
         hote = (self.headers.get("Host") or "").strip().lower()

@@ -59,3 +59,8 @@ agenda = "primary"
 
 # Minutes entre deux lectures (entre 2 et 30).
 intervalle = 5
+
+[ecran]
+# Raspberry Pi seulement (étape 6) : fichier du rétroéclairage, coupé quand l'écran est
+# éteint. Sans cette ligne, l'extinction est simulée par un écran noir dans la page.
+# retroeclairage = "/sys/class/backlight/<écran>/bl_power"

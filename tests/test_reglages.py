@@ -139,6 +139,15 @@ arrets = [
                 with self.assertRaisesRegex(ErreurReglages, r"\[agenda\]"):
                     lire(self.ecrire(MINIMUM + "\n[agenda]\n" + section + "\n"))
 
+    def test_retroeclairage(self):
+        self.assertIsNone(lire(FICHIER_EXEMPLE).retroeclairage)
+        self.assertIsNone(lire(self.ecrire(MINIMUM)).retroeclairage)
+        chemin = "/sys/class/backlight/ecran-essai/bl_power"
+        reglages = lire(self.ecrire(MINIMUM + f'\n[ecran]\nretroeclairage = "{chemin}"\n'))
+        self.assertEqual(str(reglages.retroeclairage), chemin)
+        with self.assertRaisesRegex(ErreurReglages, r"\[ecran\]"):
+            lire(self.ecrire(MINIMUM + '\n[ecran]\nretroeclairage = "/etc/passwd"\n'))
+
     def test_contact_valide(self):
         def meteo(contact: str) -> ReglagesMeteo:
             return ReglagesMeteo(60.0, 11.0, None, contact)
