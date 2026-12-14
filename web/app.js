@@ -818,6 +818,124 @@ async function synchroniserEcran() {
   }
 }
 
+// --- Courses : ajouter un article à la prochaine liste ---------------------------------
+
+// Petit clavier de secours, au cas où le clavier virtuel du Pi ne s'ouvre pas.
+const TOUCHES = [
+  ["a", "z", "e", "r", "t", "y", "u", "i", "o", "p"],
+  ["q", "s", "d", "f", "g", "h", "j", "k", "l", "m"],
+  ["w", "x", "c", "v", "b", "n", "'", "-", "é", "è"],
+  ["à", "ç", "ù", "ê", "æ", "ø", "å", "1", "2", "3"],
+];
+
+let envoiEnCours = false;
+
+function afficherCourses(courses) {
+  $("courses-etat").textContent = courses.message;
+  const liste = $("courses-liste");
+  if (courses.articles.length === 0) {
+    liste.replaceChildren(element("li", "vide", courses.etat === "ok" ? "La liste est vide." : ""));
+    return;
+  }
+  liste.replaceChildren(
+    ...courses.articles.map((article) => {
+      const ligne = element("li", "courses-article");
+      const retirer = element("button", "bouton-lien", "Retirer");
+      retirer.type = "button";
+      retirer.addEventListener("click", () => envoyerCourses("retirer", { texte: article.texte, date: article.date }));
+      ligne.append(
+        element("span", "courses-texte", article.texte),
+        element("span", "courses-date", article.date ? `ajouté le ${article.date}` : ""),
+        retirer,
+      );
+      return ligne;
+    }),
+  );
+}
+
+async function chargerCourses() {
+  try {
+    const reponse = await fetch("/api/courses?relire=1", { cache: "no-store" });
+    if (reponse.ok) afficherCourses(await reponse.json());
+  } catch (erreur) {
+    $("courses-etat").textContent = "Serveur local injoignable.";
+  }
+}
+
+async function envoyerCourses(action, donnees) {
+  if (envoiEnCours) return;
+  envoiEnCours = true;
+  $("courses-ajouter").disabled = true;
+  $("courses-annonce").textContent = action === "ajouter" ? "Ajout en cours…" : "Retrait en cours…";
+  try {
+    const reponse = await fetch(`/api/courses/${action}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(donnees),
+    });
+    if (!reponse.ok) throw new Error(`HTTP ${reponse.status}`);
+    const resultat = await reponse.json();
+    $("courses-annonce").textContent = resultat.annonce || "";
+    $("courses-annonce").classList.toggle("erreur", !resultat.ok);
+    afficherCourses(resultat);
+    // L'article tapé reste dans le champ si l'ajout a échoué : on peut réessayer.
+    if (action === "ajouter" && resultat.ok) $("courses-article").value = "";
+  } catch (erreur) {
+    $("courses-annonce").textContent = "Serveur local injoignable : rien n'a changé. Réessaie.";
+    $("courses-annonce").classList.add("erreur");
+  } finally {
+    envoiEnCours = false;
+    $("courses-ajouter").disabled = false;
+  }
+}
+
+function construireClavier() {
+  const clavier = $("clavier");
+  const champ = $("courses-article");
+  const touche = (texte, classe, action) => {
+    const bouton = element("button", classe, texte);
+    bouton.type = "button";
+    bouton.addEventListener("click", action);
+    return bouton;
+  };
+  for (const rangee of TOUCHES) {
+    const ligne = element("div", "clavier-rangee");
+    ligne.append(
+      ...rangee.map((lettre) =>
+        touche(lettre, "clavier-touche", () => {
+          if (champ.value.length < 80) champ.value += lettre;
+        }),
+      ),
+    );
+    clavier.append(ligne);
+  }
+  const derniere = element("div", "clavier-rangee");
+  derniere.append(
+    touche("Espace", "clavier-touche clavier-espace", () => {
+      if (champ.value && !champ.value.endsWith(" ")) champ.value += " ";
+    }),
+    touche("Effacer", "clavier-touche clavier-effacer", () => {
+      champ.value = champ.value.slice(0, -1);
+    }),
+  );
+  clavier.append(derniere);
+}
+
+$("courses-formulaire").addEventListener("submit", (evenement) => {
+  evenement.preventDefault();
+  envoyerCourses("ajouter", { article: $("courses-article").value });
+});
+
+$("bouton-courses").addEventListener("click", (evenement) => {
+  evenement.stopPropagation();
+  $("courses-annonce").textContent = "";
+  $("courses-annonce").classList.remove("erreur");
+  ouvrirVue("vue-courses");
+  chargerCourses();
+});
+
+construireClavier();
+
 // --- Démarrage -------------------------------------------------------------------------
 
 // Écran tactile : pas de menu contextuel au toucher long.

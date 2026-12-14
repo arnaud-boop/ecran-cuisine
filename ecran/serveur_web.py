@@ -18,6 +18,7 @@ from pathlib import Path
 
 from . import NOM_APPLICATION, VERSION
 from .agenda import ServiceAgenda
+from .courses import ErreurCourses, ServiceCourses
 from .meteo import ServiceMeteo
 from .reglages import RACINE
 from .repas import FORME_SLUG, ServiceRepas
@@ -26,6 +27,8 @@ from .veille import Ecran
 
 ADRESSE = "127.0.0.1"
 DOSSIER_WEB = RACINE / "web"
+
+TAILLE_MAXIMUM_CORPS = 4096  # octets : un article tient en bien moins
 
 TYPES = {
     ".html": "text/html; charset=utf-8",
@@ -54,6 +57,7 @@ class ServeurEcran(ThreadingHTTPServer):
         repas: ServiceRepas,
         agenda: ServiceAgenda,
         ecran: Ecran,
+        courses: ServiceCourses,
         dossier_web: Path = DOSSIER_WEB,
     ) -> None:
         self.meteo = meteo
@@ -61,6 +65,7 @@ class ServeurEcran(ThreadingHTTPServer):
         self.repas = repas
         self.agenda = agenda
         self.ecran = ecran
+        self.courses = courses
         self.dossier_web = dossier_web.resolve()
         super().__init__((ADRESSE, port), Gestionnaire)
 
@@ -118,6 +123,11 @@ class Gestionnaire(BaseHTTPRequestHandler):
         if chemin == "/api/transports":
             self._envoyer_json(self.server.transports.etat_pour_la_page())
             return
+        if chemin == "/api/courses":
+            if urllib.parse.parse_qs(adresse.query).get("relire") == ["1"]:
+                self.server.courses.actualiser(forcer=True)
+            self._envoyer_json(self.server.courses.etat_pour_la_page())
+            return
         if chemin == "/api/ecran":
             self._envoyer_json(self.server.ecran.etat())
             return
@@ -153,7 +163,7 @@ class Gestionnaire(BaseHTTPRequestHandler):
         self._envoyer(HTTPStatus.OK, fichier.read_bytes(), TYPES[fichier.suffix.lower()], "no-cache")
 
     def do_POST(self) -> None:
-        """Actions de la page : éteindre et rallumer l'écran.
+        """Actions de la page : éteindre et rallumer l'écran, ajouter et retirer un article.
 
         Une page d'un autre site, ouverte dans le même navigateur, pourrait envoyer un
         POST vers 127.0.0.1 : l'en-tête Origin, quand il est présent, doit être celui de
@@ -163,14 +173,37 @@ class Gestionnaire(BaseHTTPRequestHandler):
         if not self._hote_autorise() or (origine is not None and origine not in self.server.origines_autorisees):
             self._envoyer_texte(HTTPStatus.FORBIDDEN, "Adresse non autorisée.")
             return
-        longueur = int(self.headers.get("Content-Length") or 0)
-        if longueur:
-            self.rfile.read(min(longueur, 1024))  # corps ignoré
+        try:
+            longueur = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            longueur = 0
+        if longueur > TAILLE_MAXIMUM_CORPS:
+            self._envoyer_texte(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "Demande trop longue.")
+            return
+        corps = self.rfile.read(longueur) if longueur else b""
+        try:
+            donnees = json.loads(corps) if corps else {}
+        except ValueError:
+            donnees = None
+        if not isinstance(donnees, dict):
+            self._envoyer_texte(HTTPStatus.BAD_REQUEST, "Corps JSON attendu.")
+            return
+
         chemin = urllib.parse.urlsplit(self.path).path
         if chemin == "/api/ecran/eteindre":
             self._envoyer_json(self.server.ecran.eteindre())
         elif chemin == "/api/ecran/allumer":
             self._envoyer_json(self.server.ecran.allumer())
+        elif chemin in ("/api/courses/ajouter", "/api/courses/retirer"):
+            try:
+                if chemin.endswith("ajouter"):
+                    resultat = self.server.courses.ajouter(donnees.get("article"))
+                else:
+                    resultat = self.server.courses.retirer(donnees.get("texte"), donnees.get("date"))
+            except ErreurCourses as erreur:
+                # La page garde l'article tapé et montre le message : rien n'est perdu.
+                resultat = {**self.server.courses.etat_pour_la_page(), "ok": False, "annonce": str(erreur)}
+            self._envoyer_json(resultat)
         else:
             self._envoyer_texte(HTTPStatus.NOT_FOUND, "Introuvable.")
 

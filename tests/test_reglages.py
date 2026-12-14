@@ -148,6 +148,20 @@ arrets = [
         with self.assertRaisesRegex(ErreurReglages, r"\[ecran\]"):
             lire(self.ecrire(MINIMUM + '\n[ecran]\nretroeclairage = "/etc/passwd"\n'))
 
+    def test_courses(self):
+        exemple = lire(FICHIER_EXEMPLE).courses
+        self.assertFalse(exemple.configure)
+        self.assertFalse(lire(self.ecrire(MINIMUM)).courses.configure)
+        courses = lire(self.ecrire(MINIMUM + '\n[courses]\ndepot = "proprietaire-essai/courses-essai"\n')).courses
+        self.assertTrue(courses.configure)
+        self.assertEqual((courses.fichier, courses.branche, courses.intervalle), ("courses.md", "", 5))
+
+    def test_courses_valeurs_refusees(self):
+        for section in ('depot = "pas un dépôt"', 'depot = "a/b"\nfichier = "../x.md"', 'depot = "a/b"\nfichier = "liste.exe"', 'depot = "a/b"\nintervalle = 0'):
+            with self.subTest(section=section):
+                with self.assertRaisesRegex(ErreurReglages, r"\[courses\]"):
+                    lire(self.ecrire(MINIMUM + "\n[courses]\n" + section + "\n"))
+
     def test_contact_valide(self):
         def meteo(contact: str) -> ReglagesMeteo:
             return ReglagesMeteo(60.0, 11.0, None, contact)

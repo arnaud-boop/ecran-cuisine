@@ -43,6 +43,12 @@ FORME_AGENDA = re.compile(r"[A-Za-z0-9._@+-]+")
 INTERVALLE_AGENDA = (2, 30)  # minutes entre deux lectures
 INTERVALLE_AGENDA_PAR_DEFAUT = 5
 
+# Courses : dépôt GitHub privé "propriétaire/nom" et fichier de la liste (D-012, D-027).
+# Tant que le dépôt commence par "exemple/", l'écran ne l'écrit pas.
+FORME_FICHIER_COURSES = re.compile(r"[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*\.(md|txt)")
+INTERVALLE_COURSES = (1, 30)  # minutes entre deux relectures de la liste
+INTERVALLE_COURSES_PAR_DEFAUT = 5
+
 # Écran : fichier bl_power du rétroéclairage, sur le Raspberry Pi seulement (étape 6).
 FORME_RETROECLAIRAGE = re.compile(r"/sys/class/backlight/[A-Za-z0-9_.:-]+/bl_power")
 
@@ -120,6 +126,20 @@ class ReglagesAgenda:
 
 
 @dataclass(frozen=True)
+class ReglagesCourses:
+    depot: str  # "propriétaire/nom" sur GitHub, dépôt privé
+    fichier: str  # chemin du fichier de la liste dans le dépôt
+    branche: str  # vide : la branche par défaut du dépôt
+    intervalle: int  # minutes
+
+    @property
+    def configure(self) -> bool:
+        return bool(FORME_DEPOT.fullmatch(self.depot)) and not self.depot.startswith(
+            PREFIXE_DEPOT_EXEMPLE
+        )
+
+
+@dataclass(frozen=True)
 class Reglages:
     port: int
     meteo: ReglagesMeteo
@@ -128,6 +148,7 @@ class Reglages:
     agenda: ReglagesAgenda
     dossier_cache: Path
     retroeclairage: Path | None = None  # None : extinction simulée (Mac)
+    courses: ReglagesCourses = ReglagesCourses("", "courses.md", "", INTERVALLE_COURSES_PAR_DEFAUT)
 
 
 def lire(chemin: Path = FICHIER_LOCAL) -> Reglages:
@@ -165,7 +186,34 @@ def lire(chemin: Path = FICHIER_LOCAL) -> Reglages:
         agenda=_agenda(donnees.get("agenda")),
         dossier_cache=chemin.parent / "cache",
         retroeclairage=_retroeclairage(donnees.get("ecran")),
+        courses=_courses(donnees.get("courses")),
     )
+
+
+def _courses(section: object) -> ReglagesCourses:
+    """Section [courses], facultative : sans elle, l'ajout aux courses est indisponible."""
+    if section is None:
+        return ReglagesCourses("", "courses.md", "", INTERVALLE_COURSES_PAR_DEFAUT)
+    if not isinstance(section, dict):
+        raise ErreurReglages("[courses] doit être une section.")
+    depot = _texte(section, "depot", "courses")
+    if depot and not FORME_DEPOT.fullmatch(depot):
+        raise ErreurReglages('[courses] depot doit avoir la forme "propriétaire/nom".')
+    fichier = _texte(section, "fichier", "courses") or "courses.md"
+    if not FORME_FICHIER_COURSES.fullmatch(fichier) or ".." in fichier:
+        raise ErreurReglages('[courses] fichier doit être un chemin simple, par exemple "courses.md".')
+    branche = _texte(section, "branche", "courses")
+    if branche and (not FORME_BRANCHE.fullmatch(branche) or ".." in branche):
+        raise ErreurReglages("[courses] branche contient des caractères non prévus.")
+    intervalle = section.get("intervalle", INTERVALLE_COURSES_PAR_DEFAUT)
+    minimum, maximum = INTERVALLE_COURSES
+    if not isinstance(intervalle, int) or isinstance(intervalle, bool) or not (
+        minimum <= intervalle <= maximum
+    ):
+        raise ErreurReglages(
+            f"[courses] intervalle doit être un nombre de minutes entre {minimum} et {maximum}."
+        )
+    return ReglagesCourses(depot, fichier, branche, intervalle)
 
 
 def _retroeclairage(section: object) -> Path | None:

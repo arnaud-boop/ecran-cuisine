@@ -10,7 +10,8 @@ du projet est dans un dépôt privé séparé.
 État : la page affiche l'heure, la météo, les prochains départs des transports en
 commun, le dîner du soir et l'agenda du jour. Un toucher sur la météo ou sur les départs
 ouvre leur détail, un toucher sur le plat ouvre sa fiche, et le bouton "Menu de la
-semaine" ouvre le menu.
+semaine" ouvre le menu. Le bouton "Ajouter aux courses" ajoute un article à la
+prochaine liste de courses, et "Éteindre l'écran" met l'écran en veille.
 
 ## Lancer sur le Mac
 
@@ -36,6 +37,20 @@ Sans le lanceur : `python3 serveur.py`, puis ouvrir l'adresse affichée.
 
 L'écran demande une seule permission : voir les événements des agendas dont le compte
 est propriétaire.
+
+## Liste de courses (une fois)
+
+1. Créer sur GitHub un dépôt privé pour la liste, puis un jeton "fine-grained" limité
+   à ce seul dépôt (Contents en lecture et écriture).
+2. Régler le dépôt dans `local/reglages.toml`, section `[courses]`.
+3. Dans l'application Terminal : `python3.13 ranger_jeton_github.py`, puis coller le
+   jeton dans la question posée. Il est écrit dans `local/github-jeton.txt`.
+
+Le fichier de la liste a une ligne par article : `- 14/12/2026 : lait`.
+
+Pour la préparation des menus, dans le Terminal :
+`python3.13 courses_menus.py lire` affiche les articles, puis
+`python3.13 courses_menus.py retirer` retire seulement les articles lus.
 
 ## Tests
 
@@ -65,5 +80,7 @@ reste affichée si un service ne répond pas.
   `local/reglages.toml`, section `[repas]`.
 - Agenda : API Google Calendar (événements du jour, occurrences des événements qui se
   répètent calculées par Google).
+- Courses : API GitHub (contenu d'un fichier), avec relecture du `sha` avant chaque
+  écriture.
 - Pictogrammes météo : https://github.com/metno/weathericons, licence MIT, copyright
   (c) 2015-2017 Yr. Texte de la licence dans `web/meteo/LICENSE`.
