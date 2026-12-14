@@ -1,0 +1,51 @@
+# Réglages de l'écran de cuisine : exemple aux valeurs inventées.
+#
+# Copie ce fichier vers local/reglages.toml, puis remplace les valeurs.
+# Le dossier local/ est ignoré par Git : les vraies valeurs ne vont jamais sur GitHub.
+
+[serveur]
+# Port de la page sur cette machine : http://127.0.0.1:8765
+# Le serveur n'écoute que sur 127.0.0.1 : aucun autre appareil ne peut l'ouvrir.
+port = 8765
+
+[meteo]
+# Point de prévision : latitude et longitude en degrés décimaux.
+# Met.no demande 4 décimales au plus. Les décimales en trop sont arrondies.
+latitude = 60.1234
+longitude = 11.5678
+
+# Altitude en mètres. Facultatif, mais recommandé par Met.no.
+# Supprime la ligne si tu ne la connais pas.
+altitude = 100
+
+# Contact donné à Met.no dans chaque requête : une adresse e-mail ou un site web.
+# Met.no peut bloquer sans préavis une application qui ne donne pas de contact.
+# Tant que cette valeur finit par ".invalid", l'écran n'appelle pas Met.no.
+contact = "adresse@exemple.invalid"
+
+[transports]
+# Nom de l'application donné à Entur (en-tête ET-Client-Name), obligatoire.
+# Forme : organisation-application, en minuscules, sans espace.
+# Tant que la valeur commence par "exemple-", l'écran n'appelle pas Entur.
+client = "exemple-ecrancuisine"
+
+# Secondes entre deux lectures des départs (entre 30 et 60).
+intervalle = 30
+
+# Un arrêt par ligne. Ajouter un arrêt = ajouter une ligne.
+# id : identifiant Entur de l'arrêt (NSR:StopPlace:...), à trouver sur https://stoppested.entur.org
+# nom : facultatif, sinon le nom donné par Entur.
+# lignes : facultatif, les numéros de lignes à garder. Sans "lignes", toutes les lignes.
+arrets = [
+  { id = "NSR:StopPlace:1234", nom = "Arrêt d'exemple", lignes = ["12"] },
+]
+
+[repas]
+# Dépôt GitHub public du menu de la semaine (content/index.md) et des fiches
+# (content/recettes/), sous la forme "propriétaire/nom", et sa branche.
+# Tant que le dépôt commence par "exemple/", l'écran ne le lit pas.
+depot = "exemple/cuisine"
+branche = "main"
+
+# Minutes entre deux lectures (entre 15 et 30).
+intervalle = 15

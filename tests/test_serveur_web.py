@@ -1,0 +1,121 @@
+"""Tests du serveur local : fichiers servis, adresses refusées, route de la météo."""
+
+from __future__ import annotations
+
+import http.client
+import json
+import threading
+import unittest
+
+from ecran.serveur_web import ServeurEcran
+
+
+class FausseMeteo:
+    def etat_pour_la_page(self) -> dict:
+        return {"etat": "ok", "message": "Prévision de 07:28.", "maintenant": None}
+
+
+class FauxTransports:
+    def etat_pour_la_page(self) -> dict:
+        return {"etat": "ok", "message": "Mis à jour à 12:10.", "arrets": []}
+
+
+class FauxRepas:
+    def etat_pour_la_page(self) -> dict:
+        return {"etat": "ok", "message": "Menu lu à 12:40.", "ce_soir": None, "semaine": []}
+
+    def recette(self, slug: str) -> dict | None:
+        return {"titre": "Gratin d'essai", "temps": "1h10", "sections": []} if slug == "gratin-essai" else None
+
+
+class TestServeurWeb(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.serveur = ServeurEcran(0, FausseMeteo(), FauxTransports(), FauxRepas())  # port 0 : un port libre au hasard
+        cls.fil = threading.Thread(target=cls.serveur.serve_forever, daemon=True)
+        cls.fil.start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.serveur.shutdown()
+        cls.serveur.server_close()
+
+    def get(self, chemin: str, hote: str | None = None) -> tuple[int, dict, bytes]:
+        connexion = http.client.HTTPConnection("127.0.0.1", self.serveur.port, timeout=5)
+        entetes = {"Host": hote} if hote else {}
+        connexion.request("GET", chemin, headers=entetes)
+        reponse = connexion.getresponse()
+        resultat = (reponse.status, dict(reponse.getheaders()), reponse.read())
+        connexion.close()
+        return resultat
+
+    def test_ecoute_seulement_sur_127_0_0_1(self):
+        self.assertEqual(self.serveur.server_address[0], "127.0.0.1")
+
+    def test_page_d_accueil(self):
+        statut, entetes, corps = self.get("/")
+        self.assertEqual(statut, 200)
+        self.assertTrue(entetes["Content-Type"].startswith("text/html"))
+        self.assertIn("Data from MET Norway", corps.decode("utf-8"))
+        self.assertIn('lang="fr"', corps.decode("utf-8"))
+
+    def test_style_et_script(self):
+        self.assertEqual(self.get("/style.css")[0], 200)
+        statut, entetes, _ = self.get("/app.js")
+        self.assertEqual(statut, 200)
+        self.assertTrue(entetes["Content-Type"].startswith("text/javascript"))
+
+    def test_route_meteo(self):
+        statut, entetes, corps = self.get("/api/meteo")
+        self.assertEqual(statut, 200)
+        self.assertEqual(entetes["Cache-Control"], "no-store")
+        self.assertEqual(json.loads(corps)["message"], "Prévision de 07:28.")
+
+    def test_route_transports(self):
+        statut, entetes, corps = self.get("/api/transports")
+        self.assertEqual(statut, 200)
+        self.assertEqual(entetes["Cache-Control"], "no-store")
+        self.assertEqual(json.loads(corps)["message"], "Mis à jour à 12:10.")
+
+    def test_route_repas(self):
+        statut, _, corps = self.get("/api/repas")
+        self.assertEqual(statut, 200)
+        self.assertEqual(json.loads(corps)["message"], "Menu lu à 12:40.")
+
+    def test_route_fiche(self):
+        statut, _, corps = self.get("/api/recette?slug=gratin-essai")
+        self.assertEqual(statut, 200)
+        self.assertEqual(json.loads(corps)["titre"], "Gratin d'essai")
+        for adresse in ("/api/recette?slug=inconnue", "/api/recette?slug=../x", "/api/recette"):
+            with self.subTest(adresse=adresse):
+                self.assertEqual(self.get(adresse)[0], 404)
+
+    def test_beaucoup_de_requetes_en_meme_temps(self):
+        from concurrent.futures import ThreadPoolExecutor
+
+        with ThreadPoolExecutor(max_workers=60) as groupe:
+            statuts = list(groupe.map(lambda _: self.get("/api/repas")[0], range(120)))
+        self.assertEqual(statuts, [200] * 120)
+
+    def test_rien_hors_du_dossier_web(self):
+        for chemin in (
+            "/../reglages.exemple.toml",
+            "/%2e%2e/serveur.py",
+            "/meteo/../../ecran/reglages.py",
+            "/../local/reglages.toml",
+            "//etc/passwd",
+        ):
+            with self.subTest(chemin=chemin):
+                self.assertEqual(self.get(chemin)[0], 404)
+
+    def test_dossier_et_fichier_absent(self):
+        self.assertEqual(self.get("/meteo")[0], 404)
+        self.assertEqual(self.get("/absent.html")[0], 404)
+
+    def test_hote_inconnu_refuse(self):
+        self.assertEqual(self.get("/api/meteo", hote="site-pirate.invalid")[0], 403)
+        self.assertEqual(self.get("/", hote=f"localhost:{self.serveur.port}")[0], 200)
+
+
+if __name__ == "__main__":
+    unittest.main()

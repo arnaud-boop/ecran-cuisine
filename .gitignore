@@ -1,0 +1,12 @@
+# Fichiers propres à la maison ou à la machine : réglages, jetons, clés, liens secrets. Jamais dans Git.
+local/
+
+# macOS
+.DS_Store
+
+# Réglages de Claude Code sur cette machine
+.claude/
+
+# Python
+__pycache__/
+*.pyc

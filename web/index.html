@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>Écran de cuisine</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <main class="ecran">
+    <header class="bloc entete">
+      <div class="horloge" id="horloge">--:--</div>
+      <div class="date" id="date"></div>
+    </header>
+
+    <section class="bloc meteo touchable" id="meteo" data-etat="attente" aria-label="Météo">
+      <h2>Météo</h2>
+      <div class="meteo-maintenant" id="meteo-maintenant"></div>
+      <ol class="meteo-heures" id="meteo-heures"></ol>
+      <ol class="meteo-jours" id="meteo-jours"></ol>
+      <p class="pied">
+        <span class="meteo-etat" id="meteo-etat">Chargement de la météo…</span>
+        <span class="credit">Data from MET Norway</span>
+      </p>
+    </section>
+
+    <section class="bloc transports touchable" id="transports" data-etat="attente" aria-label="Transports">
+      <div class="transports-arrets" id="transports-arrets"></div>
+      <p class="pied">
+        <span class="transports-etat" id="transports-etat">Chargement des départs…</span>
+        <span class="credit">Données : Entur (NLOD)</span>
+      </p>
+    </section>
+
+    <section class="bloc diner" id="diner" data-etat="attente" aria-label="Dîner">
+      <h2>Ce soir</h2>
+      <div class="diner-contenu" id="diner-contenu"></div>
+      <p class="pied">
+        <span class="diner-etat" id="diner-etat">Chargement du menu…</span>
+        <button type="button" class="bouton-lien" id="bouton-menu">Menu de la semaine</button>
+      </p>
+    </section>
+
+    <section class="bloc a-venir agenda" aria-label="Agenda">
+      <h2>Agenda</h2>
+      <p>Bientôt ici.</p>
+    </section>
+  </main>
+
+  <!-- Vues plein écran : détails au toucher, menu de la semaine et fiche recette. -->
+  <div class="vue" id="vue-meteo" hidden>
+    <header class="vue-entete">
+      <h2>Météo</h2>
+      <button type="button" class="bouton-fermer" data-fermer>Fermer</button>
+    </header>
+    <h3 class="vue-titre">Prochaines 24 heures</h3>
+    <ol class="detail-liste detail-heures" id="detail-heures"></ol>
+    <h3 class="vue-titre">Prochains jours</h3>
+    <ol class="detail-liste detail-jours" id="detail-jours"></ol>
+    <p class="pied">
+      <span id="detail-meteo-etat"></span>
+      <span class="credit">Data from MET Norway</span>
+    </p>
+  </div>
+
+  <div class="vue" id="vue-transports" hidden>
+    <header class="vue-entete">
+      <h2>Départs des 2 prochaines heures</h2>
+      <button type="button" class="bouton-fermer" data-fermer>Fermer</button>
+    </header>
+    <div id="detail-transports"></div>
+    <p class="pied">
+      <span id="detail-transports-etat"></span>
+      <span class="credit">Données : Entur (NLOD)</span>
+    </p>
+  </div>
+
+  <div class="vue" id="vue-menu" hidden>
+    <header class="vue-entete">
+      <h2 id="menu-titre">Menu de la semaine</h2>
+      <button type="button" class="bouton-fermer" data-fermer>Fermer</button>
+    </header>
+    <ol class="menu-liste" id="menu-liste"></ol>
+  </div>
+
+  <div class="vue" id="vue-fiche" hidden>
+    <header class="vue-entete">
+      <div>
+        <h2 id="fiche-titre"></h2>
+        <p class="fiche-temps" id="fiche-temps"></p>
+      </div>
+      <button type="button" class="bouton-fermer" data-fermer>Fermer</button>
+    </header>
+    <div class="fiche-contenu" id="fiche-contenu"></div>
+  </div>
+</body>
+</html>

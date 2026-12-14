@@ -1,0 +1,150 @@
+"""Serveur HTTP local : la page, ses fichiers et les données en JSON.
+
+Le serveur écoute seulement sur 127.0.0.1 et ne sert que les fichiers du dossier web/.
+Il refuse aussi une requête dont l'en-tête Host n'est pas 127.0.0.1 ou localhost : un
+site ouvert dans le navigateur ne peut donc pas lire les données par une adresse
+détournée (attaque dite "DNS rebinding").
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import urllib.parse
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from . import NOM_APPLICATION, VERSION
+from .meteo import ServiceMeteo
+from .reglages import RACINE
+from .repas import FORME_SLUG, ServiceRepas
+from .transports import ServiceTransports
+
+ADRESSE = "127.0.0.1"
+DOSSIER_WEB = RACINE / "web"
+
+TYPES = {
+    ".html": "text/html; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
+    ".svg": "image/svg+xml",
+    ".png": "image/png",
+    ".ico": "image/x-icon",
+}
+
+journal = logging.getLogger(__name__)
+
+
+class ServeurEcran(ThreadingHTTPServer):
+    daemon_threads = True
+    # File d'attente des connexions. La valeur de Python (5) est trop petite : au
+    # chargement, la page ouvre une dizaine de connexions d'un coup, et une connexion
+    # refusée apparaît comme "Serveur local injoignable" (vu le 14/12/2026).
+    request_queue_size = 64
+
+    def __init__(
+        self,
+        port: int,
+        meteo: ServiceMeteo,
+        transports: ServiceTransports,
+        repas: ServiceRepas,
+        dossier_web: Path = DOSSIER_WEB,
+    ) -> None:
+        self.meteo = meteo
+        self.transports = transports
+        self.repas = repas
+        self.dossier_web = dossier_web.resolve()
+        super().__init__((ADRESSE, port), Gestionnaire)
+
+    @property
+    def port(self) -> int:
+        return self.server_address[1]
+
+    @property
+    def hotes_autorises(self) -> set[str]:
+        return {f"127.0.0.1:{self.port}", f"localhost:{self.port}"}
+
+
+def fichier_statique(dossier_web: Path, chemin_url: str) -> Path | None:
+    """Fichier de web/ qui correspond au chemin demandé, ou None.
+
+    Refuse tout ce qui sort de web/ (par exemple "/../local/reglages.toml"), les dossiers
+    et les types de fichiers non prévus.
+    """
+    chemin = urllib.parse.unquote(chemin_url)
+    if "\x00" in chemin:
+        return None
+    if chemin in ("", "/"):
+        chemin = "/index.html"
+    try:
+        fichier = (dossier_web / chemin.lstrip("/")).resolve()
+    except (OSError, ValueError):
+        return None
+    if not fichier.is_relative_to(dossier_web) or not fichier.is_file():
+        return None
+    if fichier.suffix.lower() not in TYPES:
+        return None
+    return fichier
+
+
+class Gestionnaire(BaseHTTPRequestHandler):
+    server: ServeurEcran
+    server_version = f"{NOM_APPLICATION}/{VERSION}"
+    sys_version = ""
+
+    def do_GET(self) -> None:
+        if not self._hote_autorise():
+            self._envoyer_texte(HTTPStatus.FORBIDDEN, "Adresse non autorisée.")
+            return
+
+        adresse = urllib.parse.urlsplit(self.path)
+        chemin = adresse.path
+
+        if chemin == "/api/meteo":
+            self._envoyer_json(self.server.meteo.etat_pour_la_page())
+            return
+        if chemin == "/api/transports":
+            self._envoyer_json(self.server.transports.etat_pour_la_page())
+            return
+        if chemin == "/api/repas":
+            self._envoyer_json(self.server.repas.etat_pour_la_page())
+            return
+        if chemin == "/api/recette":
+            slug = urllib.parse.parse_qs(adresse.query).get("slug", [""])[0]
+            fiche = self.server.repas.recette(slug) if FORME_SLUG.fullmatch(slug) else None
+            if fiche is None:
+                self._envoyer_json({"erreur": "Fiche introuvable."}, HTTPStatus.NOT_FOUND)
+            else:
+                self._envoyer_json(fiche)
+            return
+
+        fichier = fichier_statique(self.server.dossier_web, chemin)
+        if fichier is None:
+            self._envoyer_texte(HTTPStatus.NOT_FOUND, "Introuvable.")
+            return
+        self._envoyer(HTTPStatus.OK, fichier.read_bytes(), TYPES[fichier.suffix.lower()], "no-cache")
+
+    def _hote_autorise(self) -> bool:
+        hote = (self.headers.get("Host") or "").strip().lower()
+        return hote in self.server.hotes_autorises
+
+    def _envoyer_json(self, donnees: dict, statut: HTTPStatus = HTTPStatus.OK) -> None:
+        corps = json.dumps(donnees, ensure_ascii=False).encode("utf-8")
+        self._envoyer(statut, corps, "application/json; charset=utf-8", "no-store")
+
+    def _envoyer_texte(self, statut: HTTPStatus, texte: str) -> None:
+        self._envoyer(statut, texte.encode("utf-8"), "text/plain; charset=utf-8", "no-store")
+
+    def _envoyer(self, statut: HTTPStatus, corps: bytes, type_contenu: str, cache: str) -> None:
+        self.send_response(statut)
+        self.send_header("Content-Type", type_contenu)
+        self.send_header("Content-Length", str(len(corps)))
+        self.send_header("Cache-Control", cache)
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(corps)
+
+    def log_message(self, format: str, *args: object) -> None:
+        # Le journal de chaque requête de la page n'apporte rien : niveau "debug" seulement.
+        journal.debug("%s %s", self.address_string(), format % args)
