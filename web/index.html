@@ -13,6 +13,7 @@
       <div class="horloge" id="horloge">--:--</div>
       <div class="date" id="date"></div>
       <button type="button" class="bouton-lien bouton-courses" id="bouton-courses">Ajouter aux courses</button>
+      <button type="button" class="bouton-lien bouton-radio" id="bouton-radio">Radio</button>
       <button type="button" class="bouton-lien bouton-eteindre" id="bouton-eteindre">Éteindre l'écran</button>
     </header>
 
@@ -67,6 +68,22 @@
       <span id="detail-meteo-etat"></span>
       <span class="credit">Data from MET Norway</span>
     </p>
+  </div>
+
+  <div class="vue" id="vue-radio" hidden>
+    <header class="vue-entete">
+      <h2>Radio</h2>
+      <button type="button" class="bouton-fermer" data-fermer>Fermer</button>
+    </header>
+    <div class="radio-stations" id="radio-stations"></div>
+    <p class="radio-etat" id="radio-etat" role="status">Arrêtée.</p>
+    <div class="radio-commandes">
+      <button type="button" class="bouton-lien" id="radio-arreter">Arrêter</button>
+      <button type="button" class="bouton-lien" id="radio-moins" aria-label="Moins fort">Moins fort</button>
+      <span class="radio-volume" id="radio-volume">Volume 50 %</span>
+      <button type="button" class="bouton-lien" id="radio-plus" aria-label="Plus fort">Plus fort</button>
+    </div>
+    <p class="pied"><span>En direct, Radio France.</span></p>
   </div>
 
   <div class="vue" id="vue-courses" hidden>
@@ -159,6 +176,9 @@
     </header>
     <div class="fiche-contenu" id="fiche-contenu"></div>
   </div>
+
+  <!-- Le son de la radio. Hors des vues : il continue quand la page revient à l'accueil. -->
+  <audio id="radio-son" preload="none"></audio>
 
   <!-- Écran éteint : tout est noir. Un toucher rallume, sans agir sur ce qui est dessous. -->
   <div class="veille" id="veille" hidden></div>

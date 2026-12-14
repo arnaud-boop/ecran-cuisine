@@ -186,6 +186,11 @@ class TestServeurWeb(unittest.TestCase):
         origine = "https://site-pirate.invalid"
         self.assertEqual(self.get("/api/courses/ajouter", methode="POST", origine=origine, corps=b"{}")[0], 403)
 
+    def test_route_radio(self):
+        statut, entetes, corps = self.get("/api/radio")
+        self.assertEqual((statut, entetes["Cache-Control"]), (200, "no-store"))
+        self.assertEqual([s["nom"] for s in json.loads(corps)["stations"]], ["France Inter", "FIP", "Mon petit France Inter"])
+
     def test_route_repas(self):
         statut, _, corps = self.get("/api/repas")
         self.assertEqual(statut, 200)

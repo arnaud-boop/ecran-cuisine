@@ -20,6 +20,7 @@ from . import NOM_APPLICATION, VERSION
 from .agenda import ServiceAgenda
 from .courses import ErreurCourses, ServiceCourses
 from .meteo import ServiceMeteo
+from .radio import stations_pour_la_page
 from .reglages import RACINE
 from .repas import FORME_SLUG, ServiceRepas
 from .transports import ServiceTransports
@@ -122,6 +123,9 @@ class Gestionnaire(BaseHTTPRequestHandler):
             return
         if chemin == "/api/transports":
             self._envoyer_json(self.server.transports.etat_pour_la_page())
+            return
+        if chemin == "/api/radio":
+            self._envoyer_json(stations_pour_la_page())
             return
         if chemin == "/api/courses":
             if urllib.parse.parse_qs(adresse.query).get("relire") == ["1"]:
