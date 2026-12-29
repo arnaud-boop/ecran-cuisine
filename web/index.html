@@ -65,9 +65,9 @@
     <div class="haut-vue"><button type="button" class="retour-heure" data-accueil aria-label="Retour à l'accueil"><svg><use href="#i-retour"/></svg><span class="heure-retour">--:--</span></button></div>
     <p class="message-donnee" id="meteo-message"></p>
     <div class="meteo-grand" id="meteo-grand"></div>
-    <h2 class="section-titre">Prochaines heures</h2>
+    <h2 class="section-titre titre-heures">Prochaines heures</h2>
     <ol class="heures" id="meteo-heures"></ol>
-    <h2 class="section-titre">7 jours</h2>
+    <h2 class="section-titre titre-jours">7 jours</h2>
     <table class="jours" id="meteo-jours"></table>
     <p class="sources">Data from MET Norway</p>
   </section>
@@ -102,9 +102,12 @@
       </header>
       <p class="mois-retour"><button type="button" class="bouton-secondaire" id="mois-aujourdhui" hidden>Revenir à aujourd'hui</button></p>
       <ol class="grille" id="mois-grille"></ol>
-      <h2 class="jour-choisi" id="mois-jour-titre"></h2>
-      <ul class="evenements" id="mois-jour-evenements"></ul>
-      <p class="message-donnee" id="mois-etat"></p>
+      <!-- Le jour choisi : sous la grille en portrait, à gauche sous l'heure en paysage. -->
+      <div class="jour-detail">
+        <h2 class="jour-choisi" id="mois-jour-titre"></h2>
+        <ul class="evenements" id="mois-jour-evenements"></ul>
+        <p class="message-donnee" id="mois-etat"></p>
+      </div>
     </div>
   </section>
 
@@ -112,6 +115,8 @@
   <section class="page vue vue-repas" id="page-repas" data-page="repas" hidden>
     <div class="haut-vue" id="repas-haut"><button type="button" class="retour-heure" data-accueil aria-label="Retour à l'accueil"><svg><use href="#i-retour"/></svg><span class="heure-retour">--:--</span></button></div>
     <ol class="bande-jours" id="repas-jours"></ol>
+    <!-- En paysage seulement : les ingrédients de la fiche, toujours visibles à gauche. -->
+    <div class="fiche-ingredients" id="repas-ingredients" hidden></div>
     <div class="fiche" id="repas-fiche"></div>
 
     <!-- Pas à pas : une étape à la fois, en très grand ; boutons en bas, près de la main. -->
@@ -141,7 +146,7 @@
     </form>
     <p class="courses-annonce" id="courses-annonce" role="status"></p>
     <div class="clavier" id="clavier" aria-label="Clavier"></div>
-    <h2 class="section-titre">Déjà dans la liste</h2>
+    <h2 class="section-titre" id="courses-titre">Déjà dans la liste</h2>
     <ul class="articles" id="courses-liste"></ul>
   </section>
 

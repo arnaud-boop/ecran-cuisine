@@ -586,29 +586,6 @@ button {
 .plat-temps { font-size: 36px; color: var(--encre-2); white-space: nowrap; }
 .fleche { font-size: 56px; color: var(--encre-2); }
 
-/* Accueil en paysage (D-014) : deux colonnes au-dessus de la même barre. */
-.paysage .accueil {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  grid-template-rows: auto 1fr auto auto;
-  grid-template-areas:
-    "haut agenda"
-    "tram agenda"
-    "tram soir"
-    "sources sources";
-  column-gap: 72px;
-  row-gap: 28px;
-}
-
-.paysage .zone-haut { grid-area: haut; }
-.paysage .zone-tram { grid-area: tram; align-self: start; }
-.paysage .zone-agenda { grid-area: agenda; }
-.paysage .zone-soir { grid-area: soir; }
-.paysage .accueil .sources { grid-area: sources; }
-.paysage .heure { font-size: 180px; }
-.paysage .meteo-maintenant .temp { font-size: 120px; }
-.paysage .meteo-maintenant img { width: 124px; height: 124px; }
-
 /* --- Panneaux : ils montent du bas, au-dessus de la barre --- */
 
 .voile {
@@ -763,8 +740,6 @@ button {
   padding: 20px 0;
 }
 
-.paysage .heures { grid-template-columns: repeat(12, 1fr); }
-
 .heures li { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 38px; font-weight: 600; }
 .heures .h { font-size: 28px; font-weight: 400; color: var(--encre-2); }
 .heures img { width: 84px; height: 84px; background: var(--disque); border-radius: 50%; padding: 6px; }
@@ -791,6 +766,7 @@ button {
 
 .schema {
   position: relative;
+  isolation: isolate; /* les ronds et les trams restent sous le voile d'un panneau */
   display: flex;
   flex-direction: column;
   font-size: 30px;
@@ -831,10 +807,13 @@ button {
   justify-content: center;
 }
 
+/* Rond centré sur le trait (D-042) : "box-sizing: border-box" posé sur * ne vaut pas pour
+   ::before, le rond mesure donc 40 px (56 px pour "Ici"), bordure comprise. */
 .arret-ligne::before {
   content: "";
   position: absolute;
-  left: 96px;
+  z-index: 1; /* au-dessus des pointillés de "N arrêts", qui coupaient son bord */
+  left: 90px;
   top: 6px;
   width: 28px;
   height: 28px;
@@ -849,7 +828,7 @@ button {
 .arret-ligne.ici { flex-direction: row; align-items: center; font-weight: 700; font-size: 38px; min-height: 48px; }
 
 .arret-ligne.ici::before {
-  left: 88px;
+  left: 82px;
   top: 2px;
   width: 44px;
   height: 44px;
@@ -893,6 +872,7 @@ button {
 
 .tram-marque {
   position: relative;
+  z-index: 2; /* au-dessus des ronds, comme avant */
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -925,6 +905,9 @@ button {
 }
 
 .tram-droite { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+
+/* Blocs qui ne servent qu'à la grille du paysage : sans effet en portrait. */
+.messages-trafic, .sens, .jours-proches, .jours-suivants, .jour-detail { display: contents; }
 .tram-droite .arret-titre { font-size: 40px; font-weight: 600; margin-top: 12px; }
 
 .message-trafic {
@@ -1077,7 +1060,8 @@ button {
 .ligne-temps { position: relative; font-size: 34px; margin-top: 10px; }
 .ligne-temps::before { content: ""; position: absolute; left: 246px; top: 30px; bottom: 30px; width: 6px; border-radius: 3px; background: var(--encre-2); }
 .ligne-temps li { position: relative; display: grid; grid-template-columns: 290px 1fr; align-items: center; min-height: 78px; padding: 8px 0; }
-.ligne-temps li::before { content: ""; position: absolute; left: 237px; top: calc(50% - 12px); width: 24px; height: 24px; border-radius: 50%; background: var(--fond); border: 5px solid var(--encre); }
+/* Rond de 34 px, bordure comprise, centré sur le trait (D-042). */
+.ligne-temps li::before { content: ""; position: absolute; left: 232px; top: calc(50% - 17px); width: 24px; height: 24px; border-radius: 50%; background: var(--fond); border: 5px solid var(--encre); }
 .ligne-temps .t { color: var(--encre-2); font-variant-numeric: tabular-nums; font-size: 30px; }
 .ligne-temps .quoi { font-weight: 500; }
 
@@ -1256,3 +1240,353 @@ button {
   z-index: 10;
   cursor: none;
 }
+
+/* ======================================================================================
+   Paysage (D-041, D-042, D-044) : 1920 x 1200, avec ?sens=paysage. Référence : maquettes
+   du fil Design (design/maquettes/paysage.html, paysage.css, puis la règle "plus d'air"
+   de paysage-a.css) et design.md, section 8, "Vues en paysage" et "Vues en paysage, plus
+   d'air". Une grille par vue : une première ligne de 110 px ("‹ HH:MM" à gauche, la
+   première ligne de la vue à sa droite), puis deux colonnes séparées par 120 px. Marges :
+   72 px en haut, 88 px sur les côtés, 28 px au-dessus de la barre (170 px). Échelle des
+   tailles : 200, 100, 56, 48, 42, 36, 30, 26 et 22 px. Seules défilent la fiche recette,
+   une longue liste de courses, une semaine très remplie et la liste du jour choisi du
+   mois : cette partie, pas la page.
+   ====================================================================================== */
+
+.paysage .page { padding: 72px 88px 28px; }
+
+.paysage .vue {
+  display: grid;
+  grid-template-columns: 464px 1160px;
+  grid-template-rows: 110px minmax(0, 1fr);
+  column-gap: 120px;
+  row-gap: 30px;
+  overflow: hidden;
+}
+
+.paysage .haut-vue { grid-area: 1 / 1; }
+/* Même zone à toucher (274 x 110 px), même place dans toutes les vues. */
+.paysage .retour-heure { min-width: 274px; font-size: 48px; }
+.paysage .page .sources { margin: 0; }
+
+/* --- Accueil : quatre zones en 2 x 2, un seul trait de 3 px à la même hauteur --- */
+
+.paysage .accueil {
+  display: grid;
+  grid-template-columns: 812px 812px;
+  grid-template-rows: 524px minmax(0, 1fr) auto;
+  grid-template-areas: "haut agenda" "tram soir" "sources sources";
+  column-gap: 120px;
+  row-gap: 0;
+}
+
+.paysage .zone-haut {
+  grid-area: haut;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: space-between;
+  padding: 0 0 52px;
+}
+
+.paysage .heure { font-size: 200px; line-height: 0.8; margin-left: -10px; padding-top: 4px; }
+.paysage .date { margin-top: 28px; font-size: 42px; }
+
+.paysage .meteo-resume {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0;
+}
+
+.paysage .meteo-maintenant img { width: 124px; height: 124px; margin-left: -12px; }
+/* La nuit, le pictogramme a un disque : aligné sur la marge. */
+html[data-apparence="nuit"] .paysage .meteo-maintenant img { margin-left: 0; }
+.paysage .meteo-maintenant .temp { font-size: 100px; white-space: nowrap; }
+/* Base nulle : le résumé du jour ne passe jamais à la ligne, son texte se replie. */
+.paysage .meteo-jour { flex: 1 1 0; min-width: 0; font-size: 36px; text-align: right; margin-left: 14px; }
+.paysage .meteo-jour > :first-child { white-space: nowrap; }
+.paysage .meteo-resume .message-donnee { flex-basis: 100%; justify-content: flex-end; max-width: none; }
+
+.paysage .zone-agenda { grid-area: agenda; border-top: none; padding: 0 0 20px; }
+.paysage .zone-tram { grid-area: tram; padding: 48px 0 0; gap: 12px; }
+/* La flèche de "Ce soir" reste à hauteur du plat, même si la zone est plus haute. */
+.paysage .zone-soir { grid-area: soir; border-bottom: none; flex-wrap: wrap; align-content: flex-start; align-items: flex-start; padding: 48px 0 0; }
+.paysage .accueil .sources { grid-area: sources; }
+
+.paysage .zone-entete { margin-bottom: 4px; }
+.paysage .zone-agenda .evenements li:not(.plus) { min-height: 88px; padding: 17px 0; grid-template-columns: 184px 1fr; font-size: 42px; }
+.paysage .zone-agenda .evenements.demain li:not(.plus) { font-size: 36px; min-height: 80px; }
+.paysage .zone-agenda .evenements li.plus { padding: 13px 0 0; font-size: 30px; }
+.paysage .zone-agenda .sous-titre { margin-top: 32px; }
+
+.paysage .arret { font-size: 36px; }
+/* Les colonnes des minutes s'élargissent si besoin : "< 1 min" et "104 min" ne se
+   chevauchent plus. */
+.paysage .tram-sens { grid-template-columns: minmax(0, 1fr) minmax(200px, auto) minmax(204px, auto); }
+.paysage .dest { font-size: 42px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.paysage .min { font-size: 56px; line-height: 1.2; white-space: nowrap; }
+.paysage .min.second { font-size: 42px; padding-left: 34px; }
+.paysage .min.annule { font-size: 48px; font-weight: 600; }
+.paysage .etat-trafic { font-size: 36px; max-width: 100%; }
+.paysage .etat-trafic span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* "Ce soir" : 56 px sur deux lignes au plus, sinon 48 px sur trois (app.js, ajusterPlat). */
+.paysage .plat { font-size: 56px; margin: 18px 0 14px; }
+.paysage .plat.long { font-size: 48px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.paysage .plat-temps { font-size: 36px; }
+.paysage .zone-soir .fleche { align-self: center; }
+
+/* --- Météo : maintenant et les 12 heures à gauche, les 7 jours à droite --- */
+
+.paysage .vue-meteo {
+  grid-template-columns: 664px 960px;
+  grid-template-rows: 110px auto auto auto minmax(0, 1fr) auto;
+  row-gap: 0;
+}
+
+.paysage .vue-meteo .haut-vue { z-index: 1; justify-self: start; }
+
+.paysage .meteo-grand {
+  grid-area: 1 / 1 / 3 / 2;
+  display: grid;
+  grid-template-columns: 280px auto 1fr;
+  grid-template-rows: 110px auto;
+  column-gap: 8px;
+  row-gap: 30px;
+  align-items: center;
+}
+
+.paysage .meteo-grand img { grid-area: 1 / 2; width: 124px; height: 124px; margin: -7px 0; }
+.paysage .meteo-grand .temp { grid-area: 1 / 3; font-size: 100px; white-space: nowrap; }
+.paysage .meteo-mots { grid-area: 2 / 1 / 3 / 4; }
+.paysage .meteo-grand .libelle { font-size: 42px; line-height: 1.15; }
+.paysage .meteo-grand .discret { font-size: 36px; }
+.paysage #meteo-message { grid-area: 3 / 1; margin-top: 16px; }
+.paysage .titre-heures { grid-area: 4 / 1; margin-top: 48px; }
+.paysage .heures { grid-area: 5 / 1; grid-template-columns: repeat(6, 1fr); padding: 0; align-content: space-evenly; }
+.paysage .heures li { font-size: 36px; gap: 4px; }
+.paysage .heures .h { font-size: 30px; }
+.paysage .heures img { width: 96px; height: 96px; }
+.paysage .heures .mm { font-size: 26px; font-weight: 500; }
+.paysage .heures .mm:empty { display: none; }
+/* "7 jours" sur la ligne des en-têtes du tableau, dont la première case est vide. */
+.paysage .titre-jours { grid-area: 1 / 2; position: relative; z-index: 1; margin: 0; align-self: start; justify-self: start; line-height: 40px; }
+.paysage .jours { grid-area: 1 / 2 / 7 / 3; align-self: stretch; height: 100%; table-layout: fixed; font-size: 36px; }
+.paysage .jours th { font-size: 26px; height: 48px; padding: 0 0 8px; line-height: 40px; white-space: nowrap; }
+.paysage .jours th:nth-child(1) { width: 200px; }
+.paysage .jours th:nth-child(4) { width: 130px; }
+.paysage .jours th:nth-child(6) { width: 206px; }
+.paysage .jours th:nth-child(7) { width: 156px; text-align: right; }
+.paysage .jours td { height: 126px; padding: 0; white-space: nowrap; }
+.paysage .jours td img { width: 72px; height: 72px; }
+.paysage .vue-meteo .sources { grid-area: 6 / 1; text-align: left; }
+
+/* --- Tram : le schéma sous l'heure, les deux sens côte à côte --- */
+
+.paysage .vue-tram { grid-template-rows: 110px minmax(0, 1fr) auto; row-gap: 30px; }
+.paysage .vue-tram .vue-entete { grid-area: 1 / 2; align-self: center; display: flex; align-items: center; gap: 30px; min-width: 0; }
+.paysage .vue-tram h1 { min-width: 0; font-size: 56px; gap: 22px; }
+.paysage .pastille-tram.grande { font-size: 42px; padding: 6px 20px 6px 16px; border-radius: 14px; }
+.paysage .pastille-tram.grande svg { font-size: 42px; }
+.paysage .nom-arret,
+.paysage .sens-nom { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-bottom: 0.1em; margin-bottom: -0.1em; }
+.paysage .tram-colonnes { display: contents; }
+/* Hauteurs de la maquette, sans écrasement : app.js montre moins d'arrêts si elles ne
+   tiennent pas. Noms sur une ligne, coupés par "..." s'ils sont trop longs. */
+.paysage .schema { grid-area: 2 / 1; align-self: stretch; justify-content: space-between; min-height: 0; }
+.paysage .schema > li { flex-shrink: 0; }
+.paysage .schema .nom { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.paysage .schema::before { top: 88px; bottom: 64px; }
+.paysage .terminus { height: 44px; }
+.paysage .arret-ligne, .paysage .arret-ligne.ici { height: 36px; min-height: 0; }
+.paysage .arret-ligne.ici { justify-content: flex-start; font-size: 36px; }
+.paysage .arret-ligne:has(.depart-terminus) { height: 88px; }
+.paysage .depart-terminus { margin-top: 6px; padding-inline: 7px; }
+.paysage .entre { height: 44px; }
+.paysage .tram-marque { height: 48px; }
+.paysage .ellipse { height: 70px; }
+
+.paysage .tram-droite {
+  grid-area: 2 / 2;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  gap: 36px 88px;
+  min-height: 0;
+}
+
+/* Les messages prennent la place que laissent les cinq départs (68 px au moins chacun) ;
+   au-delà, ils défilent (cas non prévu dans design.md : question posée au Pilotage). */
+.paysage .tram-droite:has(> .messages-trafic) { grid-template-rows: minmax(0, max-content) minmax(min-content, 1fr); }
+.paysage .messages-trafic { grid-column: 1 / 3; display: flex; flex-direction: column; gap: 14px; min-height: 0; overflow-y: auto; }
+/* Il reste du texte plus bas (app.js, marquerLaSuite) : le bas du cadre se fond dans le
+   fond de l'écran, de jour comme de nuit. */
+.paysage .messages-trafic.a-suivre {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 80px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 80px), transparent);
+}
+.paysage .message-trafic { margin: 0; padding: 24px 34px; font-size: 30px; }
+.paysage .sens { display: flex; flex-direction: column; min-height: 0; }
+.paysage .sens-titre { margin: 0 0 10px; font-size: 36px; }
+.paysage .departs { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+
+/* Cinq départs par sens, rangées de 68 à 104 px selon la place ; "horaire" sur la ligne
+   de l'heure. */
+.paysage .departs li {
+  flex: 1;
+  min-height: 68px;
+  max-height: 104px;
+  padding: 0;
+  grid-template-columns: auto 1fr auto;
+  column-gap: 18px;
+  align-items: center;
+}
+
+.paysage .d-heure { grid-area: 1 / 1; font-size: 42px; }
+.paysage .d-note { grid-area: 1 / 2; font-size: 26px; }
+.paysage .d-min { grid-area: 1 / 3; font-size: 36px; }
+/* Le prochain départ de chaque sens : 48 px, gras, couleur du texte (D-044). Annulé, il
+   reste en rouge. */
+.paysage .departs li:first-child .d-min { font-size: 48px; font-weight: 600; color: var(--encre); }
+.paysage .departs li.annule .d-min { font-size: 48px; color: var(--chaud); }
+.paysage .vue-tram .sources { grid-column: 1 / 3; }
+
+/* --- Agenda : onglets en haut à droite, au même endroit dans les deux cas --- */
+
+.paysage .vue-agenda { grid-template-columns: 812px 812px; }
+.paysage .vue-agenda:has(> .agenda-mois:not([hidden])) { grid-template-columns: 464px 1160px; }
+.paysage .onglets { grid-area: 1 / 2; justify-self: end; align-self: center; width: 420px; height: 110px; font-size: 30px; }
+.paysage .onglets button { height: 100%; }
+
+/* 7 jours : aujourd'hui et demain à gauche, les jours suivants à droite. */
+.paysage .agenda-semaine {
+  grid-area: 2 / 1 / 3 / 3;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 120px;
+  align-content: start;
+  align-items: start;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.paysage .jours-proches, .paysage .jours-suivants { display: flex; flex-direction: column; min-width: 0; }
+.paysage .agenda-semaine .jour-choisi { font-size: 30px; font-weight: 600; color: var(--encre-2); margin: 40px 0 0; }
+.paysage .agenda-semaine .jour-choisi:first-child { margin-top: 0; }
+.paysage .agenda-semaine .evenements li { min-height: 84px; padding: 15px 0; grid-template-columns: 184px 1fr; font-size: 42px; }
+
+/* Mois : la grille à droite, le jour choisi à gauche sous l'heure. */
+.paysage .agenda-mois { display: contents; }
+.paysage .mois-entete { grid-area: 1 / 2; justify-self: start; width: 690px; }
+.paysage .mois-entete h1 { font-size: 48px; white-space: nowrap; }
+.paysage .grille { grid-area: 2 / 2; align-self: start; }
+.paysage .grille .nom-jour { height: 34px; font-size: 26px; }
+.paysage .grille button { height: 116px; font-size: 36px; }
+.paysage .grille button i { bottom: 16px; }
+.paysage .grille button i:nth-of-type(1):nth-last-of-type(2) { left: calc(50% - 16px); }
+.paysage .grille button i:nth-of-type(2):last-of-type { left: calc(50% + 4px); }
+.paysage .jour-detail { grid-area: 2 / 1; display: flex; flex-direction: column; min-height: 0; }
+.paysage .agenda-mois:has(#mois-aujourdhui:not([hidden])) .jour-detail { padding-bottom: 104px; }
+.paysage .jour-detail .jour-choisi { margin: 0; font-size: 36px; color: var(--encre); }
+.paysage .jour-detail .evenements { overflow-y: auto; min-height: 0; }
+.paysage .jour-detail .evenements li { grid-template-columns: 148px 1fr; font-size: 36px; min-height: 84px; padding: 16px 0; }
+.paysage .mois-retour { grid-area: 2 / 1; align-self: end; justify-content: flex-start; padding-top: 20px; }
+
+/* --- Repas : les ingrédients restent à gauche, la fiche défile seule à droite --- */
+
+.paysage .vue-repas { padding-bottom: 0; }
+.paysage .bande-jours { grid-area: 1 / 2; }
+.paysage .bande-jours button { height: 110px; font-size: 26px; line-height: 1.1; }
+.paysage .bande-jours b { font-size: 40px; }
+.paysage .fiche-ingredients { grid-area: 2 / 1; overflow-y: auto; min-height: 0; padding-bottom: 28px; font-size: 36px; }
+.paysage .fiche { grid-area: 2 / 2; overflow-y: auto; min-height: 0; gap: 32px; padding-bottom: 40px; }
+.paysage .fiche-contenu { gap: 32px; }
+.paysage .recette-colonnes { display: block; }
+.paysage .fiche-ingredients h2,
+.paysage .etapes h2 { font-size: 30px; font-weight: 600; color: var(--encre-2); margin-bottom: 6px; }
+.paysage .fiche-ingredients h2 { margin-bottom: 14px; }
+/* Plus de traits entre les ingrédients : l'air vient de l'espace entre les lignes. */
+.paysage .fiche-ingredients li { padding: 12px 0; border-bottom: none; }
+.paysage .recette-entete { display: grid; grid-template-columns: 1fr auto; column-gap: 30px; align-items: center; margin: 0; }
+.paysage .recette-entete h1 { font-size: 48px; font-weight: 600; line-height: 1.1; letter-spacing: -0.01em; }
+.paysage .recette-entete .vue-sous-titre { margin-top: 4px; font-size: 30px; }
+.paysage .bouton-cuisiner { min-width: 307px; font-size: 36px; } /* même zone à toucher */
+.paysage .a-savoir { padding: 24px 34px; font-size: 36px; }
+.paysage .etapes { font-size: 36px; }
+.paysage .etapes li { padding-top: 11px; padding-bottom: 11px; }
+.paysage .astuce { padding: 24px 34px; font-size: 36px; }
+.paysage .ligne-temps { font-size: 36px; }
+
+/* --- Pas à pas : "Étape N sur M" monte sur la première ligne, à droite --- */
+
+.paysage .vue-repas:has(> .vue-cuisine:not([hidden])) { padding-bottom: 28px; }
+
+.paysage .vue-cuisine {
+  grid-area: 1 / 1 / 3 / 3;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto auto minmax(0, 1fr) auto auto;
+  column-gap: 30px;
+  row-gap: 18px; /* l'étape garde sa hauteur malgré la marge du haut plus grande */
+}
+
+.paysage .cuisine-entete { grid-area: 1 / 1; min-width: 0; }
+.paysage .etape-numero { grid-area: 1 / 2; align-self: center; margin: 0; white-space: nowrap; font-size: 40px; color: var(--encre); }
+.paysage .progression { grid-area: 2 / 1 / 3 / 3; margin: 0; }
+.paysage .etape-texte { grid-area: 3 / 1 / 4 / 3; padding-top: 14px; line-height: 1.1; }
+.paysage .etape-ensuite { grid-area: 4 / 1 / 5 / 3; flex-direction: row; align-items: baseline; gap: 24px; padding-top: 18px; font-size: 40px; }
+.paysage .etape-ensuite .discret { font-size: 32px; }
+.paysage .etape-ensuite .suite { flex: 1; min-width: 0; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.paysage .cuisine-boutons { grid-area: 5 / 1 / 6 / 3; }
+
+/* --- Courses : la liste sous l'heure, le champ et le clavier à droite --- */
+
+/* 24 px au-dessus et au-dessous de la ligne du message, et de "Déjà dans la liste" sur la
+   même ligne : les touches font 112 px de haut au lieu de 118 (D-044). */
+.paysage .vue-courses { grid-template-rows: 110px 40px minmax(0, 1fr); row-gap: 24px; }
+.paysage .saisie { grid-area: 1 / 2; }
+/* Une ligne de 40 px réservée au message : le clavier ne bouge pas quand il apparaît. */
+.paysage .courses-annonce,
+.paysage .courses-annonce:empty { grid-area: 2 / 2; display: block; margin: 0; font-size: 30px; line-height: 40px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.paysage .clavier { grid-area: 3 / 2; gap: 12px; }
+.paysage .clavier div { flex: 1; }
+.paysage .clavier button { height: auto; font-size: 46px; }
+.paysage .clavier button.large,
+.paysage .clavier button.moyen { font-size: 36px; }
+.paysage .vue-courses .section-titre { grid-area: 2 / 1; margin: 0; line-height: 40px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.paysage .articles { grid-area: 3 / 1; overflow-y: auto; min-height: 0; }
+.paysage .articles li { min-height: 104px; padding: 9px 0; grid-template-columns: 1fr auto; grid-template-rows: auto auto; column-gap: 20px; row-gap: 0; font-size: 40px; line-height: 1.1; align-content: center; }
+.paysage .articles .discret { grid-area: 2 / 1; font-size: 26px; }
+.paysage .articles .bouton-secondaire { grid-area: 1 / 2 / 3 / 3; }
+.paysage .articles li.vide { display: block; min-height: 0; font-size: 34px; }
+
+/* --- Panneaux : 974 px de haut au plus ; stations côte à côte ; "Fermer" toujours vu --- */
+
+.paysage .panneau { max-height: 974px; padding: 26px 88px 40px; }
+
+.paysage #panneau-radio { display: grid; grid-template-columns: 1048px 576px; column-gap: 120px; row-gap: 26px; align-items: center; }
+.paysage #panneau-radio > .poignee,
+.paysage #panneau-radio > .panneau-titre,
+.paysage .stations,
+.paysage .radio-etat { grid-column: 1 / 3; }
+.paysage #panneau-radio > .poignee { justify-self: center; }
+.paysage .stations { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; }
+/* 565 px au lieu de 587 : 11 px de moins de chaque côté du texte, les noms gardent leur
+   place. */
+.paysage .station { min-height: 200px; padding: 24px 19px; align-content: center; column-gap: 12px; }
+.paysage .station-nom { font-size: 42px; }
+.paysage .station-type { font-size: 32px; }
+.paysage .station-icone { font-size: 60px; }
+.paysage .volume { grid-column: 1; }
+.paysage #panneau-radio .panneau-fermer { grid-column: 2; }
+
+/* Ingrédients et événement : le contenu défile, "Fermer" reste visible en bas. */
+.paysage #panneau-ingredients,
+.paysage #panneau-evenement { overflow: hidden; }
+.paysage #panneau-ingredients .ingredients,
+.paysage #evenement-lieu-zone,
+.paysage #evenement-description-zone { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
+.paysage .ingredients-liste { columns: 3; column-gap: 48px; }
+.paysage #panneau-ingredients .ingredients li { break-inside: avoid; font-size: 38px; padding: 15px 0; }
+.paysage #panneau-ingredients .groupe { break-inside: avoid; break-after: avoid; }

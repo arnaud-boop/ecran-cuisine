@@ -19,10 +19,23 @@ function $(id) {
   return document.getElementById(id);
 }
 
+// Espace insécable entre un nombre et son unité ("190 °C", "20 h", "10 min") et après
+// "dès" (D-042) : sans elle, l'unité part seule à la ligne. Vaut pour tous les textes
+// affichés, fiches recettes et agenda compris. Les mots comptés ("11 ingrédients",
+// "8 arrêts") l'ont aussi, seulement dans les textes écrits par la page. Pour l'affichage
+// seulement : ce qui est envoyé au serveur (un article, son retrait) garde ses espaces.
+const UNITES = "°C|°|degrés?|h|min|minutes?|heures?|secondes?|s|mm|cm|km/h|km|m/s|m|mg|kg|g|grammes?|dl|cl|ml|l|L|litres?|%";
+const AVANT_UNITE = new RegExp(`(\\d)[ \\u202f](?=(?:${UNITES})(?![\\p{L}\\d]))`, "gu");
+const APRES_DES = /(^|[^\p{L}])(dès) /giu;
+
+function insecables(texte) {
+  return String(texte).replace(AVANT_UNITE, "$1\u00a0").replace(APRES_DES, "$1$2\u00a0");
+}
+
 function element(balise, classe, texte) {
   const noeud = document.createElement(balise);
   if (classe) noeud.className = classe;
-  if (texte !== undefined && texte !== null) noeud.textContent = texte;
+  if (texte !== undefined && texte !== null) noeud.textContent = insecables(texte);
   return noeud;
 }
 
@@ -204,7 +217,10 @@ function ouvrirPage(nom) {
   for (const page of document.querySelectorAll(".page")) page.hidden = page.dataset.page !== nom;
   navigation.page = nom;
   $(`page-${nom}`).scrollTop = 0;
-  if (nom === "accueil") afficherAgendaAccueil();
+  if (nom === "accueil") {
+    afficherAgendaAccueil();
+    ajusterPlat();
+  }
   if (nom !== "tram") clearTimeout(minuterieSchema);
   mettreAJourBarre();
 }
@@ -359,7 +375,7 @@ function afficherVueMeteo() {
     // Met.no donne la pluie et la neige ensemble, en mm d'eau.
     const pluie = textePluie(point.pluie);
     details.push(pluie ? `${pluie} dans l'heure` : "sec dans l'heure");
-    const texte = element("div");
+    const texte = element("div", "meteo-mots");
     texte.append(element("div", "libelle", point.libelle), element("div", "discret", details.join(" · ")));
     grand.replaceChildren(pictogramme(point), temperature(point.temperature, "temp"), texte);
   } else {
@@ -451,7 +467,7 @@ function departsAVenir(sens, maintenant, nombre) {
 // Toujours en minutes (D-036).
 function texteMinutes(heure, maintenant) {
   const minutes = (Date.parse(heure) - maintenant) / 60000;
-  return minutes < 1 ? "< 1 min" : `${Math.floor(minutes)} min`;
+  return minutes < 1 ? "< 1\u00a0min" : `${Math.floor(minutes)}\u00a0min`;
 }
 
 function pastilleTram(lignes, classe) {
@@ -475,7 +491,7 @@ function etatDuTrafic(trafic) {
   const ligne = element("div", "etat-trafic alerte");
   ligne.append(
     icone("i-alerte"),
-    document.createTextNode(`Perturbation : ${trafic.titres[0]}${autres > 0 ? ` (+${autres})` : ""}`),
+    element("span", null, `Perturbation : ${trafic.titres[0]}${autres > 0 ? ` (+${autres})` : ""}`),
   );
   return ligne;
 }
@@ -570,7 +586,9 @@ $("zone-tram").addEventListener("click", () => {
 // --- Vue Tram : départs, messages et schéma de la ligne (D-033) ------------------------
 
 const RELECTURE_SCHEMA_MS = 30 * 1000;
-const NB_ARRETS_DU_SCHEMA = 10; // au-delà, la partie éloignée de la ligne est resserrée
+// Au-delà, la partie éloignée de la ligne est resserrée. Six en paysage (design.md,
+// section 8), moins si la place manque encore.
+const NB_ARRETS_DU_SCHEMA = PAYSAGE ? 6 : 10;
 
 let dernierParcours = null;
 let minuterieSchema = null;
@@ -588,23 +606,26 @@ function afficherVueTram() {
   const donnees = dernierTransports;
   if (!donnees || donnees.arrets.length === 0) return;
   const premier = donnees.arrets[0];
-  $("tram-titre").replaceChildren(pastilleTram(lignesDe(premier), "pastille-tram grande"), document.createTextNode(premier.nom));
+  $("tram-titre").replaceChildren(pastilleTram(lignesDe(premier), "pastille-tram grande"), element("span", "nom-arret", premier.nom));
   messageTechnique($("tram-message"), donnees.etat, donnees.message);
 
   const maintenant = Date.now();
   const droite = [];
-  // Messages de perturbation, en anglais (D-033), une seule fois chacun.
+  // Messages de perturbation, en anglais (D-033), une seule fois chacun. Regroupés : en
+  // paysage, ils prennent toute la largeur au-dessus des deux sens.
+  const messages = element("div", "messages-trafic");
   const vus = new Set();
   for (const message of donnees.arrets.flatMap((arret) => arret.messages || [])) {
     if (vus.has(message.titre)) continue;
     vus.add(message.titre);
     const bloc = element("div", "message-trafic");
     const titre = element("div", "message-titre");
-    titre.append(icone("i-alerte"), document.createTextNode(message.titre));
+    titre.append(icone("i-alerte"), document.createTextNode(insecables(message.titre)));
     bloc.append(titre);
     if (message.texte) bloc.append(element("p", null, message.texte));
-    droite.push(bloc);
+    messages.append(bloc);
   }
+  if (messages.children.length > 0) droite.push(messages);
   for (const arret of donnees.arrets) {
     if (donnees.arrets.length > 1) droite.push(element("h2", "arret-titre", arret.nom));
     const plusieursLignes = lignesDe(arret).length > 1;
@@ -615,7 +636,7 @@ function afficherVueTram() {
       const fleche = flecheDuSens(sens.destination);
       if (fleche) titre.append(icone(fleche));
       if (plusieursLignes) titre.append(pastilleTram([sens.ligne]));
-      titre.append(document.createTextNode(`Vers ${sens.destination}`));
+      titre.append(element("span", "sens-nom", `Vers ${sens.destination}`));
       const liste = element("ul", "departs");
       for (const depart of departs) {
         const ligne = element("li", depart.annule ? "annule" : depart.temps_reel ? "" : "horaire");
@@ -626,21 +647,38 @@ function afficherVueTram() {
         if (!depart.annule && !depart.temps_reel) ligne.append(element("span", "d-note", "horaire"));
         liste.append(ligne);
       }
-      droite.push(titre, liste);
+      // Un bloc par sens : les deux sens côte à côte en paysage.
+      const bloc = element("div", "sens");
+      bloc.append(titre, liste);
+      droite.push(bloc);
     }
   }
+  // Relu toutes les 10 secondes : le cadre des messages garde l'endroit où on lisait.
+  const ancien = $("tram-droite").querySelector(".messages-trafic");
+  const defilement = ancien ? ancien.scrollTop : 0;
   $("tram-droite").replaceChildren(...droite);
+  if (messages.isConnected) {
+    messages.scrollTop = defilement;
+    marquerLaSuite(messages);
+    messages.addEventListener("scroll", () => marquerLaSuite(messages), { passive: true });
+  }
+}
+
+// Messages trop longs pour leur cadre (paysage) : un dégradé en bas montre qu'il reste du
+// texte à faire défiler ; il disparaît quand on arrive à la fin.
+function marquerLaSuite(boite) {
+  boite.classList.toggle("a-suivre", boite.scrollHeight - boite.scrollTop - boite.clientHeight > 1);
 }
 
 // Les arrêts montrés : celui de l'écran, ses voisins, et les deux terminus. Le reste de
 // la ligne est resserré en "N arrêts".
-function arretsVisibles(nombre, ici) {
+function arretsVisibles(nombre, ici, maximum) {
   const visibles = new Set([ici]);
   let haut = ici;
   let bas = ici;
-  while (visibles.size < NB_ARRETS_DU_SCHEMA && (haut > 0 || bas < nombre - 1)) {
+  while (visibles.size < maximum && (haut > 0 || bas < nombre - 1)) {
     if (haut > 0) visibles.add((haut -= 1));
-    if (visibles.size < NB_ARRETS_DU_SCHEMA && bas < nombre - 1) visibles.add((bas += 1));
+    if (visibles.size < maximum && bas < nombre - 1) visibles.add((bas += 1));
   }
   visibles.add(0);
   visibles.add(nombre - 1);
@@ -654,13 +692,23 @@ function afficherSchema() {
     schema.replaceChildren();
     return;
   }
+  let maximum = NB_ARRETS_DU_SCHEMA;
+  schema.replaceChildren(...elementsDuSchema(ligne, maximum));
+  // En paysage, le schéma tient sans défiler : moins d'arrêts s'il déborde encore.
+  while (PAYSAGE && maximum > 1 && schema.scrollHeight > schema.clientHeight + 1) {
+    maximum -= 1;
+    schema.replaceChildren(...elementsDuSchema(ligne, maximum));
+  }
+}
+
+function elementsDuSchema(ligne, maximum) {
   const maintenant = Date.now();
   const nombre = ligne.arrets.length;
   const ici = ligne.ici >= 0 ? ligne.ici : 0;
-  const visibles = arretsVisibles(nombre, ici);
+  const visibles = arretsVisibles(nombre, ici, maximum);
 
   const terminusHaut = element("li", "terminus haut");
-  terminusHaut.append(icone("i-haut"), document.createTextNode(`Vers ${ligne.arrets[0]}`));
+  terminusHaut.append(icone("i-haut"), element("span", "nom", `Vers ${ligne.arrets[0]}`));
   const elements = [terminusHaut];
   let rang = 0;
   while (rang < nombre) {
@@ -668,7 +716,7 @@ function afficherSchema() {
     if (rang === 0 || rang === nombre - 1) classe += " bout";
     if (rang === ici) classe += " ici";
     const arret = element("li", classe);
-    arret.append(document.createTextNode(ligne.arrets[rang]));
+    arret.append(element("span", "nom", ligne.arrets[rang]));
     if (rang === ici) arret.append(element("span", "ici-marque", "Ici"));
     // Prochain tram d'un sens encore à son terminus : son heure de départ.
     for (const attente of (ligne.attentes || []).filter((a) => a.rang === rang)) {
@@ -696,15 +744,15 @@ function afficherSchema() {
       while (!visibles.has(suivant)) suivant += 1;
       const caches = suivant - rang - 1;
       const ellipse = element("li", "ellipse");
-      ellipse.append(element("span", null, caches === 1 ? "1 arrêt" : `${caches} arrêts`));
+      ellipse.append(element("span", null, caches === 1 ? "1\u00a0arrêt" : `${caches}\u00a0arrêts`));
       elements.push(ellipse);
       rang = suivant;
     }
   }
   const terminusBas = element("li", "terminus bas");
-  terminusBas.append(icone("i-bas"), document.createTextNode(`Vers ${ligne.arrets[nombre - 1]}`));
+  terminusBas.append(icone("i-bas"), element("span", "nom", `Vers ${ligne.arrets[nombre - 1]}`));
   elements.push(terminusBas);
-  schema.replaceChildren(...elements);
+  return elements;
 }
 
 async function chargerSchema() {
@@ -729,49 +777,77 @@ const RELECTURE_AGENDA_MS = 60 * 1000;
 let dernierAgenda = null;
 
 // Une ligne d'événement. Un toucher ouvre son détail dans un panneau.
-function ligneEvenement(evenement) {
+function ligneEvenement(evenement, heure = evenement.heure) {
   const ligne = element("li", evenement.termine ? "touchable termine" : "touchable");
-  ligne.append(element("span", "ev-heure", evenement.heure), element("span", "ev-titre", evenement.titre));
+  ligne.append(element("span", "ev-heure", heure), element("span", "ev-titre", evenement.titre));
   ligne.addEventListener("click", () => ouvrirEvenement(evenement));
   return ligne;
 }
 
 function ouvrirEvenement(evenement) {
-  $("evenement-titre").textContent = evenement.titre;
+  $("evenement-titre").textContent = insecables(evenement.titre);
   $("evenement-quand").textContent = evenement.quand;
-  $("evenement-lieu").textContent = evenement.lieu;
+  $("evenement-lieu").textContent = insecables(evenement.lieu);
   $("evenement-lieu-zone").hidden = !evenement.lieu;
-  $("evenement-description").textContent = evenement.description;
+  $("evenement-description").textContent = insecables(evenement.description);
   $("evenement-description-zone").hidden = !evenement.description;
   ouvrirPanneau("panneau-evenement");
 }
 
-function listeEvenements(evenements, classe) {
+function listeEvenements(evenements, classe, heure = (evenement) => evenement.heure) {
   const liste = element("ul", classe || "evenements");
-  liste.append(...evenements.map(ligneEvenement));
+  liste.append(...evenements.map((evenement) => ligneEvenement(evenement, heure(evenement))));
   return liste;
 }
 
-// Aujourd'hui, puis le début de demain s'il reste de la place (D-036).
+// Sur l'accueil, une heure qui tient sur une ligne, comme sur les maquettes validées
+// (D-042) : "08:30 – 09:15" donne "08:30". Sur plusieurs jours : "toute la journée" donne
+// "Journée", "jusqu'à 10:00" donne "– 10:00". "Journée" ne change pas. Le texte entier
+// reste dans les vues 7 jours et Mois et dans le panneau ; le serveur l'écrit toujours.
+function heureAccueil(evenement) {
+  const heure = evenement.heure;
+  const debut = /^(\d{1,2}:\d{2}) [–-] \d{1,2}:\d{2}$/.exec(heure);
+  if (debut) return debut[1];
+  if (heure === "toute la journée") return "Journée";
+  const fin = /^jusqu['’]à (\d{1,2}:\d{2})$/.exec(heure);
+  if (fin) return `–\u00a0${fin[1]}`;
+  return heure;
+}
+
+// Aujourd'hui, puis le début de demain s'il reste de la place (D-036). En paysage,
+// quatre événements du jour au plus (design.md, section 8).
+const NB_EVENEMENTS_ACCUEIL = PAYSAGE ? 4 : Infinity;
+
 function afficherAgendaAccueil() {
   const agenda = dernierAgenda;
   const boite = $("agenda-accueil");
   if (!agenda) return;
   const contenu = [];
   if (agenda.evenements.length > 0) {
-    contenu.push(listeEvenements(agenda.evenements));
+    const liste = listeEvenements(agenda.evenements.slice(0, NB_EVENEMENTS_ACCUEIL), null, heureAccueil);
+    const caches = agenda.evenements.length - liste.children.length;
+    if (caches > 0) liste.append(ligneDesAutres(caches));
+    contenu.push(liste);
   } else if (agenda.etat === "ok") {
     contenu.push(element("p", "vide", "Rien de prévu aujourd'hui."));
   }
   const demain = agenda.a_venir.find((jour) => jour.jour.startsWith("Demain"));
   if (demain) {
-    contenu.push(element("h3", "sous-titre", "Demain"), listeEvenements(demain.evenements, "evenements demain"));
+    contenu.push(element("h3", "sous-titre", "Demain"), listeEvenements(demain.evenements, "evenements demain", heureAccueil));
   }
   const message = element("p", "message-donnee");
   messageTechnique(message, agenda.etat, agenda.message);
   contenu.push(message);
   boite.replaceChildren(...contenu);
   if (navigation.page === "accueil") retirerCeQuiDeborde(boite);
+}
+
+// "Et 2 autres événements" : ce qui n'est pas montré sur l'accueil.
+function ligneDesAutres(caches) {
+  const plus = element("li", "plus");
+  plus.dataset.caches = String(caches);
+  plus.textContent = caches === 1 ? "Et 1\u00a0autre événement" : `Et ${caches}\u00a0autres événements`;
+  return plus;
 }
 
 // Les événements qui ne tiennent pas sont retirés, jamais coupés à moitié.
@@ -788,42 +864,47 @@ function retirerCeQuiDeborde(boite) {
   }
   const liste = boite.querySelector(".evenements");
   if (!liste || !deborde()) return;
-  let caches = 0;
+  // Une ligne "Et N autres" déjà là (paysage) : on la retire et on garde son compte.
+  const deja = liste.querySelector(".plus");
+  let caches = deja ? Number(deja.dataset.caches) : 0;
+  if (deja) deja.remove();
   while (deborde() && liste.children.length > 1) {
     liste.lastElementChild.remove();
     caches += 1;
   }
   if (caches === 0) return;
-  const plus = element("li", "plus");
-  const ecrire = () => {
-    plus.textContent = caches === 1 ? "Et 1 autre événement" : `Et ${caches} autres événements`;
-  };
-  ecrire();
+  let plus = ligneDesAutres(caches);
   liste.append(plus);
   while (deborde() && liste.children.length > 1) {
     plus.previousElementSibling.remove();
     caches += 1;
-    ecrire();
+    const nouvelle = ligneDesAutres(caches);
+    plus.replaceWith(nouvelle);
+    plus = nouvelle;
   }
 }
 
+// Deux blocs : aujourd'hui et demain, puis les jours suivants. Côte à côte en paysage,
+// l'un sous l'autre en portrait.
 function afficherSemaine() {
   const agenda = dernierAgenda;
   if (!agenda) return;
   const jours = [{ jour: "Aujourd'hui", evenements: agenda.evenements }, ...agenda.a_venir];
-  const contenu = [];
-  for (const jour of jours) {
-    contenu.push(element("h2", "jour-choisi", jour.jour));
-    if (jour.evenements.length > 0) contenu.push(listeEvenements(jour.evenements));
-    else contenu.push(element("p", "vide", "Rien de prévu."));
-  }
+  const proches = element("div", "jours-proches");
+  const suivants = element("div", "jours-suivants");
+  jours.forEach((jour, rang) => {
+    const bloc = rang === 0 || (rang === 1 && jour.jour.startsWith("Demain")) ? proches : suivants;
+    bloc.append(element("h2", "jour-choisi", jour.jour));
+    if (jour.evenements.length > 0) bloc.append(listeEvenements(jour.evenements));
+    else bloc.append(element("p", "vide", "Rien de prévu."));
+  });
   if (agenda.a_venir.length === 0 && agenda.etat === "ok") {
-    contenu.push(element("p", "vide", "Rien de prévu dans les 7 prochains jours."));
+    suivants.append(element("p", "vide", "Rien de prévu dans les 7\u00a0prochains jours."));
   }
   const message = element("p", "message-donnee");
   messageTechnique(message, agenda.etat, agenda.message);
-  contenu.push(message);
-  $("agenda-semaine").replaceChildren(...contenu);
+  suivants.append(message);
+  $("agenda-semaine").replaceChildren(proches, suivants);
 }
 
 function afficherAgenda(agenda) {
@@ -915,7 +996,7 @@ function afficherJourChoisi() {
   $("mois-jour-titre").textContent = jour.titre;
   $("mois-jour-evenements").replaceChildren(
     ...(jour.evenements.length > 0
-      ? jour.evenements.map(ligneEvenement)
+      ? jour.evenements.map((evenement) => ligneEvenement(evenement))
       : [element("li", "vide", "Rien de prévu ce jour-là.")]),
   );
 }
@@ -989,7 +1070,12 @@ function afficherSoir() {
   const contenu = [texte];
   if (repas.ce_soir) {
     texte.append(element("div", "plat", repas.ce_soir.titre));
-    if (repas.ce_soir.temps) contenu.push(element("span", "plat-temps", repas.ce_soir.temps));
+    // Le temps : à droite en portrait, sous le plat en paysage.
+    if (repas.ce_soir.temps) {
+      const temps = element("span", "plat-temps", repas.ce_soir.temps);
+      if (PAYSAGE) texte.append(temps);
+      else contenu.push(temps);
+    }
   } else if (repas.semaine.length > 0) {
     texte.append(element("div", "plat discret", "Pas de plat prévu"));
   }
@@ -998,6 +1084,16 @@ function afficherSoir() {
   texte.append(message);
   if (repas.semaine.length > 0) contenu.push(icone("i-suite", "fleche"));
   zone.replaceChildren(...contenu);
+  ajusterPlat();
+}
+
+// En paysage, le plat du soir s'écrit en 68 px sur deux lignes au plus ; plus long, en
+// 56 px sur trois lignes au plus (design.md, section 8).
+function ajusterPlat() {
+  const plat = document.querySelector("#zone-soir .plat");
+  if (!PAYSAGE || !plat || navigation.page !== "accueil") return;
+  plat.classList.remove("long");
+  if (plat.offsetHeight > parseFloat(getComputedStyle(plat).lineHeight) * 2 + 2) plat.classList.add("long");
 }
 
 function afficherBandeDesJours() {
@@ -1022,10 +1118,16 @@ function afficherBandeDesJours() {
 }
 
 // Un texte arrive en morceaux : {texte, gras, italique}. Rien n'est lu comme du HTML.
+// Espaces insécables (D-042) : aussi quand le nombre et l'unité sont dans deux morceaux
+// ("**190** °C").
 function texteRiche(morceaux, balise = "span", classe) {
   const noeud = element(balise, classe);
-  for (const morceau of morceaux) {
-    let cible = document.createTextNode(morceau.texte);
+  const textes = morceaux.map((morceau) => insecables(morceau.texte));
+  for (let i = 1; i < textes.length; i += 1) {
+    if (/\d$/.test(textes[i - 1])) textes[i] = insecables(`0${textes[i]}`).slice(1);
+  }
+  morceaux.forEach((morceau, i) => {
+    let cible = document.createTextNode(textes[i]);
     if (morceau.italique) {
       const em = element("em");
       em.append(cible);
@@ -1037,7 +1139,7 @@ function texteRiche(morceaux, balise = "span", classe) {
       cible = strong;
     }
     noeud.append(cible);
-  }
+  });
   return noeud;
 }
 
@@ -1154,9 +1256,9 @@ function rendreFiche(recette, plat, entete, contenu) {
 
   // En-tête : temps, nombre d'ingrédients et d'étapes, et le bouton du pas à pas.
   const resume = [recette.temps || plat.temps];
-  if (nbIngredients) resume.push(`${nbIngredients} ingrédients`);
-  if (etapes.length) resume.push(etapes.length === 1 ? "1 étape" : `${etapes.length} étapes`);
-  entete.querySelector(".vue-sous-titre").textContent = resume.filter(Boolean).join(" · ");
+  if (nbIngredients) resume.push(`${nbIngredients}\u00a0ingrédients`);
+  if (etapes.length) resume.push(etapes.length === 1 ? "1\u00a0étape" : `${etapes.length}\u00a0étapes`);
+  entete.querySelector(".vue-sous-titre").textContent = insecables(resume.filter(Boolean).join(" · "));
   if (etapes.length > 0) {
     const cuisiner = bouton("bouton-principal bouton-cuisiner", "Pas à pas", ouvrirPasAPas);
     cuisiner.append(icone("i-suite"));
@@ -1185,7 +1287,14 @@ function rendreFiche(recette, plat, entete, contenu) {
       if (!section) continue;
       droite.append(element("h2", null, sansPictogramme(section.titre)), ...section.blocs.map(rendreBloc));
     }
-    colonnes.append(gauche, droite);
+    if (PAYSAGE) {
+      // En paysage, les ingrédients restent visibles à gauche ; seule la fiche défile.
+      $("repas-ingredients").replaceChildren(gauche);
+      $("repas-ingredients").hidden = !parties.ingredients;
+      colonnes.append(droite);
+    } else {
+      colonnes.append(gauche, droite);
+    }
     elements.push(colonnes);
   }
 
@@ -1218,6 +1327,8 @@ async function choisirPlat(rang) {
   const fiche = $("repas-fiche");
   const demande = (numeroDeFiche += 1);
   recetteOuverte = null;
+  $("repas-ingredients").replaceChildren();
+  $("repas-ingredients").hidden = true;
 
   const entete = element("header", "vue-entete recette-entete");
   const titres = element("div");
@@ -1242,7 +1353,7 @@ async function choisirPlat(rang) {
     if (!reponse.ok) throw new Error(`HTTP ${reponse.status}`);
     const recette = await reponse.json();
     if (demande !== numeroDeFiche) return; // un autre jour a été choisi entre-temps
-    if (recette.titre) h1.textContent = recette.titre;
+    if (recette.titre) h1.textContent = insecables(recette.titre);
     rendreFiche(recette, plat, entete, contenu);
   } catch (erreur) {
     if (demande !== numeroDeFiche) return;
@@ -1252,7 +1363,7 @@ async function choisirPlat(rang) {
 
 // --- Pas à pas : une étape à la fois, en très grand (D-039) ----------------------------
 
-const TAILLE_ETAPE_PX = 104;
+const TAILLE_ETAPE_PX = PAYSAGE ? 120 : 104; // design.md, section 8 : 120 px en paysage
 const TAILLE_ETAPE_MIN_PX = 44;
 
 function ouvrirPasAPas() {
@@ -1261,8 +1372,9 @@ function ouvrirPasAPas() {
   $("repas-haut").hidden = true;
   $("repas-jours").hidden = true;
   $("repas-fiche").hidden = true;
+  $("repas-ingredients").hidden = true;
   $("repas-cuisine").hidden = false;
-  $("cuisine-titre").textContent = recetteOuverte.titre;
+  $("cuisine-titre").textContent = insecables(recetteOuverte.titre);
   $("page-repas").scrollTop = 0;
   afficherEtape(0);
 }
@@ -1272,6 +1384,7 @@ function fermerPasAPas() {
   $("repas-haut").hidden = false;
   $("repas-jours").hidden = false;
   $("repas-fiche").hidden = false;
+  $("repas-ingredients").hidden = !PAYSAGE || $("repas-ingredients").children.length === 0;
 }
 
 function texteSimple(morceaux) {
@@ -1312,7 +1425,10 @@ $("cuisine-fiche").addEventListener("click", () => {
 $("cuisine-precedente").addEventListener("click", () => afficherEtape(etapeEnCours - 1));
 $("cuisine-suivante").addEventListener("click", () => afficherEtape(etapeEnCours + 1));
 $("cuisine-ingredients").addEventListener("click", () => {
-  $("ingredients-contenu").replaceChildren(...blocsDesIngredients(recetteOuverte ? recetteOuverte.ingredients : []));
+  // Dans un bloc : la liste se partage en trois colonnes en paysage.
+  const liste = element("div", "ingredients-liste");
+  liste.append(...blocsDesIngredients(recetteOuverte ? recetteOuverte.ingredients : []));
+  $("ingredients-contenu").replaceChildren(liste);
   ouvrirPanneau("panneau-ingredients");
 });
 
@@ -1515,20 +1631,24 @@ $("radio-plus").addEventListener("click", () => changerVolume(PAS_DE_VOLUME));
 // --- Courses : ajouter un article à la prochaine liste ---------------------------------
 
 // Petit clavier de secours, au cas où le clavier virtuel du Pi ne s'ouvre pas.
-// AZERTY, avec œ, â, ô et les chiffres 4 à 9 en plus (D-039) ; l'ordre des lettres ne
-// change pas.
+// AZERTY, avec œ, â, ô et les chiffres en plus (D-039), le 0 après le 9 (D-042) ;
+// l'ordre des lettres ne change pas.
 const TOUCHES = [
   ["a", "z", "e", "r", "t", "y", "u", "i", "o", "p"],
   ["q", "s", "d", "f", "g", "h", "j", "k", "l", "m"],
   ["w", "x", "c", "v", "b", "n", "'", "-", "é", "è"],
   ["à", "â", "ç", "ê", "ô", "ù", "œ", "æ", "ø", "å"],
-  ["1", "2", "3", "4", "5", "6", "7", "8", "9"],
+  ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"],
 ];
 
 let envoiEnCours = false;
 
 function afficherCourses(courses) {
   const liste = $("courses-liste");
+  // Le nombre d'articles au-dessus de la liste (D-042).
+  const nombre = courses.articles.length;
+  $("courses-titre").textContent =
+    nombre === 0 ? "Déjà dans la liste" : `Déjà dans la liste · ${nombre}\u00a0article${nombre > 1 ? "s" : ""}`;
   if (courses.articles.length === 0) {
     const vide = courses.etat === "ok" ? "La liste est vide." : courses.message;
     liste.replaceChildren(element("li", "vide", vide));
@@ -1571,7 +1691,7 @@ async function envoyerCourses(action, donnees) {
     });
     if (!reponse.ok) throw new Error(`HTTP ${reponse.status}`);
     const resultat = await reponse.json();
-    annonce.textContent = resultat.annonce || "";
+    annonce.textContent = insecables(resultat.annonce || "");
     annonce.classList.toggle("erreur", !resultat.ok);
     afficherCourses(resultat);
     // L'article tapé reste dans le champ si l'ajout a échoué : on peut réessayer.
@@ -1737,7 +1857,18 @@ chargerTransports();
 chargerRepas();
 chargerAgenda();
 // Les hauteurs du texte changent quand la police arrive.
-document.fonts.ready.then(afficherAgendaAccueil);
+document.fonts.ready.then(() => {
+  afficherAgendaAccueil();
+  ajusterPlat();
+});
+// En paysage, une graisse demandée plus tard (le titre du plat) change encore les
+// hauteurs : on mesure de nouveau à chaque police arrivée.
+if (PAYSAGE) {
+  document.fonts.addEventListener("loadingdone", () => {
+    if (navigation.page === "accueil") afficherAgendaAccueil();
+    ajusterPlat();
+  });
+}
 // Le compte à rebours avance entre deux lectures, sans nouvel appel au serveur.
 setInterval(() => {
   afficherTransports();
