@@ -49,6 +49,12 @@ REVEIL_MAXIMUM_SECONDES = 300.0  # la boucle se réveille au moins toutes les 5 
 # sur le bloc) montre tout.
 NB_HEURES = 24
 NB_JOURS = 7
+# Quatre périodes par jour (D-038), comme Yr : nuit, matin, après-midi, soir.
+PERIODES = ("Nuit", "Matin", "Après-midi", "Soir")  # 0-6 h, 6-12 h, 12-18 h, 18-24 h
+# Début de la pluie ou de la neige sur l'accueil : dans les 12 prochaines heures, dès
+# 0,1 mm en une heure.
+HORIZON_PRECIPITATION = 12
+SEUIL_PRECIPITATION = 0.1
 
 MESSAGE_REGLAGE = "Réglage manquant : le contact pour Met.no, dans local/reglages.toml."
 
@@ -432,7 +438,7 @@ def _mise_a_jour(donnees: dict) -> datetime | None:
 
 
 def resume_vide() -> dict:
-    return {"maintenant": None, "heures": [], "jours": []}
+    return {"maintenant": None, "heures": [], "jours": [], "precipitation": None}
 
 
 def decrire_moment(moment: datetime | None, maintenant: datetime) -> str:
@@ -483,6 +489,7 @@ def resumer(donnees: dict, maintenant: datetime) -> dict:
         "maintenant": courant,
         "heures": heures,
         "jours": _resumer_jours(serie[debut:], maintenant),
+        "precipitation": _debut_precipitation(serie[debut:], maintenant),
     }
 
 
@@ -563,7 +570,8 @@ def _resumer_jours(serie: list[tuple[datetime, dict]], maintenant: datetime) -> 
     aujourd_hui = maintenant.astimezone(FUSEAU).date()
     jours_voulus = [aujourd_hui + timedelta(days=n) for n in range(NB_JOURS)]
     par_jour: dict[date, dict] = {
-        jour: {"temperatures": [], "pluie": 0.0, "midi": None} for jour in jours_voulus
+        jour: {"temperatures": [], "pluie": 0.0, "midi": None, "periodes": [None] * len(PERIODES)}
+        for jour in jours_voulus
     }
 
     couvert_jusqua: datetime | None = None
@@ -592,6 +600,11 @@ def _resumer_jours(serie: list[tuple[datetime, dict]], maintenant: datetime) -> 
             ecart_midi = abs(local.hour + local.minute / 60 - 12)
             if jour["midi"] is None or ecart_midi < jour["midi"][0]:
                 jour["midi"] = (ecart_midi, symbole)
+            # Période : le pictogramme des 6 heures du premier point de la période.
+            # Les périodes déjà passées aujourd'hui restent vides.
+            rang = local.hour // 6
+            if jour["periodes"][rang] is None:
+                jour["periodes"][rang] = symbole
 
     resultat = []
     for jour in jours_voulus:
@@ -605,6 +618,44 @@ def _resumer_jours(serie: list[tuple[datetime, dict]], maintenant: datetime) -> 
                 "max": arrondir(max(valeurs["temperatures"])),
                 "pluie": round(valeurs["pluie"], 1),
                 **_pictogramme(valeurs["midi"][1] if valeurs["midi"] else None),
+                "periodes": [_pictogramme(symbole) if symbole else None for symbole in valeurs["periodes"]],
             }
         )
     return resultat
+
+
+def _sorte_de_precipitation(symbole: str, temperature: int | None) -> str:
+    base = symbole.split("_")[0]
+    if "sleet" in base:
+        return "neige fondue"
+    if "snow" in base:
+        return "neige"
+    if "rain" in base or temperature is None or temperature > 0:
+        return "pluie"
+    return "neige"
+
+
+def _debut_precipitation(serie: list[tuple[datetime, dict]], maintenant: datetime) -> dict | None:
+    """L'heure où la pluie ou la neige commence, dans les 12 prochaines heures.
+
+    None s'il pleut déjà dans l'heure en cours (la page montre alors la quantité du
+    jour), ou s'il ne pleut pas. Seules les prévisions heure par heure comptent.
+    """
+    aujourd_hui = maintenant.astimezone(FUSEAU).date()
+    for rang, (moment, contenu) in enumerate(serie[: HORIZON_PRECIPITATION + 1]):
+        bloc = contenu.get("next_1_hours")
+        if not isinstance(bloc, dict):
+            return None
+        quantite = bloc.get("details", {}).get("precipitation_amount")
+        if not isinstance(quantite, (int, float)) or quantite < SEUIL_PRECIPITATION:
+            continue
+        if rang == 0:
+            return None
+        symbole = bloc.get("summary", {}).get("symbol_code")
+        local = moment.astimezone(FUSEAU)
+        return {
+            "sorte": _sorte_de_precipitation(symbole if isinstance(symbole, str) else "", _temperature(contenu)),
+            "heure": f"{local.hour} h",
+            "demain": local.date() != aujourd_hui,
+        }
+    return None

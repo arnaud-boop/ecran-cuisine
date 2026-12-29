@@ -118,6 +118,20 @@ class TestServeurWeb(unittest.TestCase):
         self.assertEqual(statut, 200)
         self.assertTrue(entetes["Content-Type"].startswith("text/javascript"))
 
+    def test_police_tid_ui(self):
+        statut, entetes, corps = self.get("/polices/tid-ui/TIDUI-Regular.woff2")
+        self.assertEqual(statut, 200)
+        self.assertEqual(entetes["Content-Type"], "font/woff2")
+        self.assertEqual(corps[:4], b"wOF2")
+        # La licence reste à côté des fichiers, dans le dépôt ; elle n'a pas à être servie.
+        self.assertEqual(self.get("/polices/tid-ui/LICENSE.txt")[0], 404)
+
+    def test_route_soleil_sans_reglage(self):
+        statut, entetes, corps = self.get("/api/soleil")
+        self.assertEqual(statut, 200)
+        self.assertEqual(entetes["Cache-Control"], "no-store")
+        self.assertEqual(json.loads(corps), {"etat": "reglage", "au_debut": "jour", "passages": []})
+
     def test_route_meteo(self):
         statut, entetes, corps = self.get("/api/meteo")
         self.assertEqual(statut, 200)

@@ -24,6 +24,7 @@ from ecran.meteo import ServiceMeteo
 from ecran.reglages import ErreurReglages, lire
 from ecran.repas import ServiceRepas
 from ecran.serveur_web import ADRESSE, ServeurEcran
+from ecran.soleil import Soleil
 from ecran.transports import ServiceTransports
 from ecran.veille import Ecran, creer_retroeclairage
 
@@ -61,8 +62,10 @@ def main() -> int:
     # Éteint, l'écran arrête seulement les lectures d'Entur (D-019).
     ecran = Ecran(creer_retroeclairage(reglages.retroeclairage), [transports])
     courses = ServiceCourses(reglages.courses)
+    # Jour et nuit selon le soleil (D-038), au point de la météo.
+    soleil = Soleil(reglages.meteo.latitude, reglages.meteo.longitude)
     try:
-        serveur = ServeurEcran(reglages.port, meteo, transports, repas, agenda, ecran, courses)
+        serveur = ServeurEcran(reglages.port, meteo, transports, repas, agenda, ecran, courses, soleil)
     except OSError as erreur:
         print(f"Le port {reglages.port} est déjà pris ? ({erreur})", file=sys.stderr)
         return 1

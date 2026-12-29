@@ -17,6 +17,7 @@ from dataclasses import asdict, dataclass
 class Station:
     identifiant: str
     nom: str
+    genre: str  # sous le nom, dans le panneau Radio
     flux: str  # MP3, 128 kbit/s
     secours: str  # HLS (.m3u8), publié par Radio France
 
@@ -25,18 +26,21 @@ STATIONS = (
     Station(
         "franceinter",
         "France Inter",
+        "Information, magazines",
         "https://icecast.radiofrance.fr/franceinter-midfi.mp3?id=radiofrance",
         "https://stream.radiofrance.fr/franceinter/franceinter.m3u8?id=radiofranceBose",
     ),
     Station(
         "fip",
         "FIP",
+        "Musique",
         "https://icecast.radiofrance.fr/fip-midfi.mp3?id=radiofrance",
         "https://stream.radiofrance.fr/fip/fip.m3u8?id=radiofranceBose",
     ),
     Station(
         "monpetitfranceinter",
         "Mon petit France Inter",
+        "Pour les enfants",
         "https://icecast.radiofrance.fr/monpetitfranceinter-midfi.mp3?id=radiofrance",
         "https://stream.radiofrance.fr/monpetitfranceinter/monpetitfranceinter.m3u8?id=radiofranceBose",
     ),

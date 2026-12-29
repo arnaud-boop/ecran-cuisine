@@ -29,6 +29,15 @@ Pour arrêter : Ctrl+C dans la fenêtre du Terminal.
 
 Sans le lanceur : `python3 serveur.py`, puis ouvrir l'adresse affichée.
 
+La page est en portrait et suit le soleil : apparence "jour" quand il est levé,
+"nuit" quand il est couché, avec un fondu de 30 minutes. Les heures du lever et du
+coucher sont calculées au point de la météo, sans service en ligne. Pour essayer,
+ajouter à l'adresse :
+
+- `?apparence=jour` ou `?apparence=nuit` : une apparence fixe ;
+- `?apparence=passage` : des fondus d'une minute, en boucle ;
+- `?sens=paysage` : la mise en page en paysage.
+
 ## Agenda Google (une fois)
 
 1. Créer un client OAuth de type "Desktop app" en mode "Personal", avec le compte
@@ -88,3 +97,6 @@ reste affichée si un service ne répond pas.
   Radio France en secours), pour une écoute privée.
 - Pictogrammes météo : https://github.com/metno/weathericons, licence MIT, copyright
   (c) 2015-2017 Yr. Texte de la licence dans `web/meteo/LICENSE`.
+- Police TID UI 1.2.0 (Ruter, Bakken & Bæck, 2020), dérivée d'Inter, téléchargée sur
+  https://brand.ruter.no. Licence SIL Open Font License 1.1 : texte dans
+  `web/polices/tid-ui/LICENSE.txt`, origine dans `web/polices/tid-ui/SOURCE.txt`.

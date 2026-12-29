@@ -23,6 +23,7 @@ from .meteo import ServiceMeteo
 from .radio import stations_pour_la_page
 from .reglages import RACINE
 from .repas import FORME_SLUG, ServiceRepas
+from .soleil import Soleil
 from .transports import ServiceTransports
 from .veille import Ecran
 
@@ -38,6 +39,7 @@ TYPES = {
     ".svg": "image/svg+xml",
     ".png": "image/png",
     ".ico": "image/x-icon",
+    ".woff2": "font/woff2",
 }
 
 journal = logging.getLogger(__name__)
@@ -59,6 +61,7 @@ class ServeurEcran(ThreadingHTTPServer):
         agenda: ServiceAgenda,
         ecran: Ecran,
         courses: ServiceCourses,
+        soleil: Soleil | None = None,
         dossier_web: Path = DOSSIER_WEB,
     ) -> None:
         self.meteo = meteo
@@ -67,6 +70,7 @@ class ServeurEcran(ThreadingHTTPServer):
         self.agenda = agenda
         self.ecran = ecran
         self.courses = courses
+        self.soleil = soleil
         self.dossier_web = dossier_web.resolve()
         super().__init__((ADRESSE, port), Gestionnaire)
 
@@ -126,6 +130,11 @@ class Gestionnaire(BaseHTTPRequestHandler):
             return
         if chemin == "/api/tram":
             self._envoyer_json(self.server.transports.parcours())
+            return
+        if chemin == "/api/soleil":
+            # Sans point de calcul, la page garde l'apparence "jour".
+            soleil = self.server.soleil
+            self._envoyer_json(soleil.etat_pour_la_page() if soleil else {"etat": "reglage", "au_debut": "jour", "passages": []})
             return
         if chemin == "/api/radio":
             self._envoyer_json(stations_pour_la_page())

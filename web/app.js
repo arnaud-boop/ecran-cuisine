@@ -1,29 +1,18 @@
 "use strict";
 
-// Page de l'écran de cuisine. Les heures sont toujours celles d'Oslo, quel que soit le
-// réglage de la machine. Les données viennent du serveur local (/api/...).
+// Tavla, la page de l'écran de cuisine. Les heures sont toujours celles d'Oslo, quel que
+// soit le réglage de la machine. Les données viennent du serveur local (/api/...).
+// Navigation (D-036) : l'accueil, une vue à la fois, un panneau au plus, et la barre du
+// bas, toujours visible.
 
 const FUSEAU = "Europe/Oslo";
-const RELECTURE_METEO_MS = 5 * 60 * 1000;
 const RELECTURE_APRES_ERREUR_MS = 30 * 1000;
 const RELECTURE_DEMARRAGE_MS = 3 * 1000;
-const NB_HEURES_ACCUEIL = 6;
-// Sur l'accueil, la météo du jour seulement : les jours suivants sont dans le détail.
-const NB_JOURS_ACCUEIL = 1;
 
-let derniereMeteo = null;
-
-const formatHeure = new Intl.DateTimeFormat("fr-FR", {
-  timeZone: FUSEAU,
-  hour: "2-digit",
-  minute: "2-digit",
-});
-const formatDate = new Intl.DateTimeFormat("fr-FR", {
-  timeZone: FUSEAU,
-  weekday: "long",
-  day: "numeric",
-  month: "long",
-});
+const formatHeure = new Intl.DateTimeFormat("fr-FR", { timeZone: FUSEAU, hour: "2-digit", minute: "2-digit" });
+const formatDate = new Intl.DateTimeFormat("fr-FR", { timeZone: FUSEAU, weekday: "long", day: "numeric", month: "long" });
+const formatJourCourt = new Intl.DateTimeFormat("fr-FR", { timeZone: FUSEAU, weekday: "short" });
+const formatNumeroDuJour = new Intl.DateTimeFormat("fr-FR", { timeZone: FUSEAU, day: "numeric" });
 const formatPluie = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 1 });
 
 function $(id) {
@@ -37,20 +26,260 @@ function element(balise, classe, texte) {
   return noeud;
 }
 
+function bouton(classe, texte, action) {
+  const noeud = element("button", classe, texte);
+  noeud.type = "button";
+  if (action) noeud.addEventListener("click", action);
+  return noeud;
+}
+
+// Une icône de l'écran : un <symbol> du haut de index.html.
+function icone(nom, classe) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  if (classe) svg.setAttribute("class", classe);
+  const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+  use.setAttribute("href", `#${nom}`);
+  svg.append(use);
+  return svg;
+}
+
 function majuscule(texte) {
   return texte.charAt(0).toUpperCase() + texte.slice(1);
 }
+
+// Message technique (D-036) : rien quand tout va bien. Une donnée ancienne : le message
+// en gris. Une donnée qui manque : le message avec un triangle rouge.
+function messageTechnique(noeud, etat, message) {
+  noeud.replaceChildren();
+  if (!["ancienne", "indisponible", "reglage", "injoignable"].includes(etat) || !message) return;
+  if (etat !== "ancienne") noeud.append(icone("i-alerte"));
+  noeud.append(document.createTextNode(message));
+}
+
+const SERVEUR_INJOIGNABLE = "Serveur local injoignable.";
+
+// --- Mise à l'échelle : l'écran de référence remplit la fenêtre ------------------------
+
+// Portrait par défaut (D-014), quelle que soit la forme de la fenêtre : sur le Mac,
+// l'écran de cuisine apparaît au milieu, à sa forme réelle. Le paysage seulement si
+// l'adresse le demande : http://127.0.0.1:8765/?sens=paysage
+const PAYSAGE = new URLSearchParams(window.location.search).get("sens") === "paysage";
+
+function ajusterEchelle() {
+  const ecran = $("ecran");
+  const paysage = PAYSAGE;
+  const changement = ecran.classList.contains("paysage") !== paysage;
+  ecran.classList.toggle("paysage", paysage);
+  const largeur = paysage ? 1920 : 1200;
+  const hauteur = paysage ? 1200 : 1920;
+  const echelle = Math.min(window.innerWidth / largeur, window.innerHeight / hauteur);
+  const x = (window.innerWidth - largeur * echelle) / 2;
+  const y = (window.innerHeight - hauteur * echelle) / 2;
+  ecran.style.transform = `translate(${x}px, ${y}px) scale(${echelle})`;
+  if (changement) afficherAgendaAccueil();
+}
+
+window.addEventListener("resize", ajusterEchelle);
+
+// --- Jour et nuit selon le soleil (D-038, D-039) ---------------------------------------
+
+// Les heures du lever et du coucher viennent du serveur, qui les calcule sans réseau.
+// Le fondu dure 30 minutes : de 15 minutes avant à 15 minutes après l'heure.
+// Pour voir les deux apparences sans attendre, l'adresse peut les forcer :
+//   ?apparence=jour, ?apparence=nuit, ou ?apparence=passage (fondus d'une minute,
+//   du jour à la nuit puis de la nuit au jour, en boucle).
+const FONDU_MS = 30 * 60 * 1000;
+const BASCULE_DES_TEXTES = 0.55; // les textes basculent à 55 % du fondu
+const RELECTURE_SOLEIL_MS = 60 * 60 * 1000;
+const APPARENCE_FORCEE = ["jour", "nuit", "passage"].find(
+  (nom) => nom === new URLSearchParams(window.location.search).get("apparence"),
+) || null;
+
+let soleil = null; // { auDebut, passages: [{ moment (ms), vers }] }
+let fonduVers = null;
+let finDuFondu = null;
+
+function apparence() {
+  return document.documentElement.dataset.apparence;
+}
+
+function changerApparence(nom) {
+  document.documentElement.dataset.apparence = nom;
+}
+
+// Fondu vers une apparence. Il a commencé à "debut" (ms) et dure "duree" en tout : si on
+// le lance en retard, il ne fait que la fin du chemin.
+function lancerFondu(vers, debut, duree) {
+  const html = document.documentElement;
+  const maintenant = Date.now();
+  const reste = Math.max(1000, debut + duree - maintenant);
+  const retard = Math.max(0, debut + duree * BASCULE_DES_TEXTES - 500 - maintenant);
+  html.style.setProperty("--duree", `${reste}ms`);
+  html.style.setProperty("--retard", `${retard}ms`);
+  html.classList.add("fondu-lisible");
+  getComputedStyle(html).getPropertyValue("--fond"); // le navigateur note les couleurs de départ
+  changerApparence(vers);
+  fonduVers = vers;
+  clearTimeout(finDuFondu);
+  finDuFondu = setTimeout(() => {
+    html.classList.remove("fondu-lisible");
+    fonduVers = null;
+  }, reste + 1500);
+}
+
+// Apparence hors fondu : celle du dernier passage avant ce moment.
+function apparenceDuSoleil(moment) {
+  let nom = soleil.auDebut;
+  for (const passage of soleil.passages) if (passage.moment <= moment) nom = passage.vers;
+  return nom;
+}
+
+function passageEnCours(moment) {
+  return soleil.passages.find((passage) => Math.abs(moment - passage.moment) <= FONDU_MS / 2);
+}
+
+function suivreLeSoleil(auChargement) {
+  if (!soleil || APPARENCE_FORCEE) return;
+  const maintenant = Date.now();
+  const passage = passageEnCours(maintenant);
+  if (passage && auChargement) {
+    // Page chargée pendant un fondu : directement l'apparence vers laquelle il va.
+    changerApparence(passage.vers);
+  } else if (passage) {
+    if (apparence() !== passage.vers && fonduVers !== passage.vers) {
+      lancerFondu(passage.vers, passage.moment - FONDU_MS / 2, FONDU_MS);
+    }
+  } else if (!fonduVers && apparenceDuSoleil(maintenant) !== apparence()) {
+    changerApparence(apparenceDuSoleil(maintenant));
+  }
+}
+
+async function chargerSoleil() {
+  let attente = RELECTURE_SOLEIL_MS;
+  try {
+    const reponse = await fetch("/api/soleil", { cache: "no-store" });
+    if (!reponse.ok) throw new Error(`HTTP ${reponse.status}`);
+    const donnees = await reponse.json();
+    const premier = soleil === null;
+    soleil = {
+      auDebut: donnees.au_debut,
+      passages: donnees.passages.map((passage) => ({ moment: Date.parse(passage.moment), vers: passage.vers })),
+    };
+    suivreLeSoleil(premier);
+  } catch (erreur) {
+    attente = RELECTURE_APRES_ERREUR_MS; // on garde l'apparence actuelle
+  }
+  setTimeout(chargerSoleil, attente);
+}
+
+// Démonstration du passage : fondus d'une minute, séparés de 20 secondes.
+function montrerLePassage() {
+  const DUREE_MS = 60 * 1000;
+  const PAUSE_MS = 20 * 1000;
+  const suivant = () => {
+    lancerFondu(apparence() === "jour" ? "nuit" : "jour", Date.now(), DUREE_MS);
+    setTimeout(suivant, DUREE_MS + PAUSE_MS);
+  };
+  changerApparence("jour");
+  setTimeout(suivant, 5000);
+}
+
+function demarrerApparence() {
+  if (APPARENCE_FORCEE === "jour" || APPARENCE_FORCEE === "nuit") {
+    changerApparence(APPARENCE_FORCEE);
+  } else if (APPARENCE_FORCEE === "passage") {
+    montrerLePassage();
+  } else {
+    chargerSoleil();
+    setInterval(() => suivreLeSoleil(false), 30 * 1000);
+  }
+}
+
+// --- Navigation : pages, panneaux et barre du bas --------------------------------------
+
+const navigation = { page: "accueil", panneau: null };
+
+function ouvrirPage(nom) {
+  fermerPanneau();
+  for (const page of document.querySelectorAll(".page")) page.hidden = page.dataset.page !== nom;
+  navigation.page = nom;
+  $(`page-${nom}`).scrollTop = 0;
+  if (nom === "accueil") afficherAgendaAccueil();
+  if (nom !== "tram") clearTimeout(minuterieSchema);
+  mettreAJourBarre();
+}
+
+function ouvrirPanneau(id) {
+  if (navigation.panneau && navigation.panneau !== id) $(navigation.panneau).hidden = true;
+  navigation.panneau = id;
+  $(id).hidden = false;
+  $(id).scrollTop = 0;
+  $("voile").hidden = false;
+  mettreAJourBarre();
+}
+
+function fermerPanneau() {
+  if (navigation.panneau) $(navigation.panneau).hidden = true;
+  navigation.panneau = null;
+  $("voile").hidden = true;
+  mettreAJourBarre();
+}
+
+function retourAccueil() {
+  // Deux touchers de suite sur "Accueil" ne font rien de plus.
+  if (navigation.page === "accueil" && !navigation.panneau) return;
+  ouvrirPage("accueil");
+}
+
+function mettreAJourBarre() {
+  for (const case_ of document.querySelectorAll(".barre .case")) {
+    const nom = case_.dataset.case;
+    let actif = false;
+    if (nom === "radio") actif = navigation.panneau === "panneau-radio";
+    else if (nom === "accueil" || nom === "courses") actif = navigation.page === nom && !navigation.panneau;
+    case_.classList.toggle("actif", actif);
+  }
+}
+
+$("voile").addEventListener("click", fermerPanneau);
+// Le bouton "Accueil" en haut de chaque vue.
+for (const retour of document.querySelectorAll("[data-accueil]")) {
+  retour.addEventListener("click", retourAccueil);
+}
+for (const fermer of document.querySelectorAll("[data-fermer-panneau]")) {
+  fermer.addEventListener("click", fermerPanneau);
+}
+
+// Retour à l'accueil après 60 minutes sans toucher (D-020). Une fiche ouverte pendant la
+// cuisine reste donc affichée jusque-là.
+const RETOUR_ACCUEIL_MS = 60 * 60 * 1000;
+let dernierToucher = Date.now();
+
+for (const type of ["pointerdown", "keydown", "wheel"]) {
+  document.addEventListener(type, () => {
+    dernierToucher = Date.now();
+  }, { passive: true });
+}
+
+setInterval(() => {
+  if (Date.now() - dernierToucher > RETOUR_ACCUEIL_MS) retourAccueil();
+}, 60 * 1000);
 
 // --- Horloge ---------------------------------------------------------------------------
 
 function afficherHorloge() {
   const maintenant = new Date();
-  $("horloge").textContent = formatHeure.format(maintenant);
+  $("heure").textContent = formatHeure.format(maintenant);
+  // La même heure dans le bloc de retour en haut des vues.
+  for (const heure of document.querySelectorAll(".heure-retour")) heure.textContent = $("heure").textContent;
   $("date").textContent = majuscule(formatDate.format(maintenant));
   setTimeout(afficherHorloge, 1000 - maintenant.getMilliseconds() + 10);
 }
 
 // --- Météo -----------------------------------------------------------------------------
+
+const RELECTURE_METEO_MS = 5 * 60 * 1000;
+let derniereMeteo = null;
 
 function texteTemperature(valeur) {
   if (valeur === null || valeur === undefined) return "–";
@@ -59,9 +288,7 @@ function texteTemperature(valeur) {
 
 function temperature(valeur, classe) {
   const noeud = element("span", classe, texteTemperature(valeur));
-  if (valeur !== null && valeur !== undefined) {
-    noeud.classList.add(valeur <= 0 ? "froid" : "chaud");
-  }
+  if (valeur !== null && valeur !== undefined) noeud.classList.add(valeur <= 0 ? "froid" : "chaud");
   return noeud;
 }
 
@@ -85,70 +312,103 @@ function pictogramme(point, classe) {
   return image;
 }
 
-function afficherMaintenant(point) {
-  const zone = $("meteo-maintenant");
-  zone.replaceChildren();
-  if (!point) return;
+function afficherMeteoAccueil(meteo) {
+  const zone = $("meteo-resume");
+  const message = element("p", "message-donnee");
+  messageTechnique(message, meteo.etat, meteo.message);
+  const point = meteo.maintenant;
+  if (!point) {
+    zone.replaceChildren(message);
+    return;
+  }
+  const maintenant = element("div", "meteo-maintenant");
+  maintenant.append(pictogramme(point), temperature(point.temperature, "temp"));
 
-  const texte = element("div");
-  texte.append(
-    temperature(point.temperature, "meteo-temperature-grande"),
-    element("div", "meteo-libelle", point.libelle),
-  );
-
-  const details = [];
-  if (point.vent !== null && point.vent !== undefined) details.push(`Vent ${point.vent} m/s`);
-  // Met.no donne la pluie et la neige ensemble, en mm d'eau.
-  const pluie = textePluie(point.pluie);
-  details.push(pluie ? `${pluie} dans l'heure` : "Sec dans l'heure");
-  texte.append(element("div", "meteo-details", details.join(" · ")));
-
-  zone.append(pictogramme(point, "meteo-icone-grande"), texte);
+  const jour = element("div", "meteo-jour");
+  const aujourdhui = (meteo.jours || [])[0];
+  if (aujourdhui) {
+    const extremes = element("span");
+    extremes.append(
+      element("span", "discret", "Max"), " ", temperature(aujourdhui.max), " ",
+      element("span", "discret", "Min"), " ", temperature(aujourdhui.min),
+    );
+    jour.append(extremes);
+    // Une seule information de pluie ou de neige : l'heure où elle commence, sinon la
+    // quantité du jour.
+    const debut = meteo.precipitation;
+    const pluie = textePluie(aujourdhui.pluie);
+    if (debut) {
+      jour.append(element("span", "pluie", `${majuscule(debut.sorte)}${debut.demain ? " demain" : ""} dès ${debut.heure}`));
+    } else if (pluie) {
+      jour.append(element("span", "pluie", `${pluie} aujourd'hui`));
+    }
+  }
+  zone.replaceChildren(maintenant, jour, message);
 }
 
-function afficherHeures(heures) {
-  const liste = $("meteo-heures");
-  liste.replaceChildren(
-    ...heures.map((point) => {
+function afficherVueMeteo() {
+  const meteo = derniereMeteo;
+  if (!meteo) return;
+  messageTechnique($("meteo-message"), meteo.etat, meteo.message);
+
+  const point = meteo.maintenant;
+  const grand = $("meteo-grand");
+  if (point) {
+    const details = [];
+    if (point.vent !== null && point.vent !== undefined) details.push(`Vent ${point.vent} m/s`);
+    // Met.no donne la pluie et la neige ensemble, en mm d'eau.
+    const pluie = textePluie(point.pluie);
+    details.push(pluie ? `${pluie} dans l'heure` : "sec dans l'heure");
+    const texte = element("div");
+    texte.append(element("div", "libelle", point.libelle), element("div", "discret", details.join(" · ")));
+    grand.replaceChildren(pictogramme(point), temperature(point.temperature, "temp"), texte);
+  } else {
+    grand.replaceChildren();
+  }
+
+  const nombre = $("ecran").classList.contains("paysage") ? 12 : 8;
+  $("meteo-heures").replaceChildren(
+    ...(meteo.heures || []).slice(0, nombre).map((heure) => {
       const ligne = element("li");
       ligne.append(
-        element("span", "heure", point.heure),
-        pictogramme(point),
-        temperature(point.temperature, "temperature"),
-        element("span", "pluie", textePluie(point.pluie)),
+        element("span", "h", heure.heure),
+        pictogramme(heure),
+        temperature(heure.temperature),
+        element("span", "mm", textePluie(heure.pluie)),
       );
       return ligne;
     }),
   );
-}
 
-function afficherJours(jours) {
-  const liste = $("meteo-jours");
-  liste.replaceChildren(
-    ...jours.map((jour) => {
-      const ligne = element("li");
-      const temperatures = element("span", "temperatures");
-      temperatures.append(temperature(jour.min), " / ", temperature(jour.max));
-      ligne.append(
-        element("span", "nom", jour.nom),
-        pictogramme(jour),
-        temperatures,
-        element("span", "pluie", textePluie(jour.pluie)),
-      );
-      return ligne;
-    }),
+  const tableau = $("meteo-jours");
+  const tete = element("thead");
+  const titres = element("tr");
+  titres.append(
+    ...["", "Nuit", "Matin", "Après-midi", "Soir", "Max / min", "Pluie"].map((texte) => element("th", null, texte)),
   );
+  tete.append(titres);
+  const corps = element("tbody");
+  for (const jour of meteo.jours || []) {
+    const ligne = element("tr");
+    ligne.append(element("td", null, jour.nom));
+    // Quatre périodes : nuit, matin, après-midi, soir. Une période passée reste vide.
+    for (const periode of jour.periodes || [null, null, null, null]) {
+      const cellule = element("td");
+      if (periode) cellule.append(pictogramme(periode));
+      ligne.append(cellule);
+    }
+    const extremes = element("td");
+    extremes.append(temperature(jour.max), " / ", temperature(jour.min));
+    ligne.append(extremes, element("td", "mm", textePluie(jour.pluie)));
+    corps.append(ligne);
+  }
+  tableau.replaceChildren(tete, corps);
 }
 
 function afficherMeteo(meteo) {
-  $("meteo").dataset.etat = meteo.etat;
-  $("meteo-etat").textContent = meteo.message;
-  afficherMaintenant(meteo.maintenant);
-  // L'accueil montre 6 heures et aujourd'hui ; la vue détaillée montre tout.
-  afficherHeures((meteo.heures || []).slice(0, NB_HEURES_ACCUEIL));
-  afficherJours((meteo.jours || []).slice(0, NB_JOURS_ACCUEIL));
   derniereMeteo = meteo;
-  if (!$("vue-meteo").hidden) afficherDetailMeteo();
+  afficherMeteoAccueil(meteo);
+  if (navigation.page === "meteo") afficherVueMeteo();
 }
 
 async function chargerMeteo() {
@@ -162,104 +422,112 @@ async function chargerMeteo() {
     if (meteo.etat === "attente") attente = RELECTURE_DEMARRAGE_MS;
   } catch (erreur) {
     // Le serveur local ne répond pas : on garde l'affichage et on réessaie bientôt.
-    $("meteo").dataset.etat = "indisponible";
-    $("meteo-etat").textContent = "Serveur local injoignable.";
+    const meteo = { ...(derniereMeteo || {}), etat: "injoignable", message: SERVEUR_INJOIGNABLE };
+    afficherMeteo(meteo);
     attente = RELECTURE_APRES_ERREUR_MS;
   }
   setTimeout(chargerMeteo, attente);
 }
 
-// --- Transports ------------------------------------------------------------------------
+$("zone-meteo").addEventListener("click", () => {
+  if (!derniereMeteo || !derniereMeteo.maintenant) return;
+  ouvrirPage("meteo");
+  afficherVueMeteo();
+});
+
+// --- Tram : zone de l'accueil ----------------------------------------------------------
 
 const RELECTURE_TRANSPORTS_MS = 30 * 1000;
-const NB_DEPARTS_AFFICHES = 3;
 const DEPART_PASSE_MS = 30 * 1000;
-const COMPTE_A_REBOURS_MAX_MIN = 15; // au-delà, l'heure de départ ("12:42")
+const NB_DEPARTS_ACCUEIL = 2; // D-036 : deux départs par sens sur l'accueil
+const NB_DEPARTS_VUE = 5; // D-036 : les 5 prochains départs par sens dans la vue Tram
 
 let dernierTransports = null;
 
-function texteDepart(depart, maintenant) {
-  const minutes = (Date.parse(depart.heure) - maintenant) / 60000;
-  if (minutes < 1) return "< 1 min";
-  if (minutes <= COMPTE_A_REBOURS_MAX_MIN) return `${Math.floor(minutes)} min`;
-  return formatHeure.format(new Date(depart.heure));
+function departsAVenir(sens, maintenant, nombre) {
+  return sens.departs.filter((depart) => Date.parse(depart.heure) >= maintenant - DEPART_PASSE_MS).slice(0, nombre);
 }
 
-function afficherSens(sens, maintenant) {
-  const departs = sens.departs
-    .filter((depart) => Date.parse(depart.heure) >= maintenant - DEPART_PASSE_MS)
-    .slice(0, NB_DEPARTS_AFFICHES);
-  if (departs.length === 0) return null;
+// Toujours en minutes (D-036).
+function texteMinutes(heure, maintenant) {
+  const minutes = (Date.parse(heure) - maintenant) / 60000;
+  return minutes < 1 ? "< 1 min" : `${Math.floor(minutes)} min`;
+}
 
-  const ligne = element("li", "sens");
-  const zoneDeparts = element("span", "departs");
-  for (const depart of departs) {
-    let classe = "depart";
-    if (depart.annule) classe += " annule";
-    else if (!depart.temps_reel) classe += " theorique";
-    zoneDeparts.append(
-      element("span", classe, depart.annule ? "Annulé" : texteDepart(depart, maintenant)),
-    );
+function pastilleTram(lignes, classe) {
+  const pastille = element("span", classe || "pastille-tram");
+  pastille.append(icone("i-tram"), document.createTextNode(lignes.join(" · ")));
+  return pastille;
+}
+
+function lignesDe(arret) {
+  return [...new Set(arret.sens.map((sens) => sens.ligne))];
+}
+
+function etatDuTrafic(trafic) {
+  if (!trafic) return null;
+  if (trafic.normal) {
+    const ligne = element("div", "etat-trafic ok");
+    ligne.append(icone("i-ok"), document.createTextNode("Trafic normal"));
+    return ligne;
   }
+  const autres = trafic.titres.length - 1;
+  const ligne = element("div", "etat-trafic alerte");
   ligne.append(
-    element("span", `numero mode-${sens.mode || "autre"}`, sens.ligne),
-    element("span", "destination", sens.destination),
-    zoneDeparts,
+    icone("i-alerte"),
+    document.createTextNode(`Perturbation : ${trafic.titres[0]}${autres > 0 ? ` (+${autres})` : ""}`),
   );
   return ligne;
 }
 
-// Ligne d'état du trafic (D-033) : "Trafic normal" ou le titre de la perturbation.
-function afficherTrafic(trafic) {
-  const ligne = $("transports-trafic");
-  ligne.classList.toggle("perturbe", Boolean(trafic && !trafic.normal));
-  if (!trafic) {
-    ligne.textContent = "";
-  } else if (trafic.normal) {
-    ligne.textContent = "Trafic normal";
-  } else {
-    const autres = trafic.titres.length - 1;
-    ligne.textContent = `Perturbation : ${trafic.titres[0]}${autres > 0 ? ` (+${autres})` : ""}`;
+function afficherTramAccueil() {
+  const donnees = dernierTransports;
+  const zone = $("zone-tram");
+  if (!donnees) return;
+  const message = element("p", "message-donnee");
+  messageTechnique(message, donnees.etat, donnees.message);
+
+  const arret = donnees.arrets[0];
+  if (!arret) {
+    zone.replaceChildren(message);
+    return;
   }
+  const titre = element("div", "tram-titre");
+  titre.append(pastilleTram(lignesDe(arret)), element("span", "arret", arret.nom));
+  const contenu = [titre];
+
+  if (arret.introuvable) {
+    const erreur = element("p", "message-donnee");
+    messageTechnique(erreur, "reglage", "Arrêt inconnu d'Entur : vérifier son identifiant.");
+    contenu.push(erreur);
+  } else {
+    const maintenant = Date.now();
+    for (const sens of arret.sens) {
+      const departs = departsAVenir(sens, maintenant, NB_DEPARTS_ACCUEIL);
+      if (departs.length === 0) continue;
+      const ligne = element("div", "tram-sens");
+      ligne.append(element("span", "dest", sens.destination));
+      departs.forEach((depart, rang) => {
+        let classe = rang === 0 ? "min" : "min second";
+        if (depart.annule) classe += " annule";
+        else if (!depart.temps_reel) classe += " horaire";
+        ligne.append(element("span", classe, depart.annule ? "Annulé" : texteMinutes(depart.heure, maintenant)));
+      });
+      contenu.push(ligne);
+    }
+    if (contenu.length === 1 && donnees.etat !== "pause") {
+      contenu.push(element("p", "vide", "Aucun départ prévu pour l'instant."));
+    }
+    const trafic = etatDuTrafic(donnees.trafic);
+    if (trafic) contenu.push(trafic);
+  }
+  contenu.push(message);
+  zone.replaceChildren(...contenu);
 }
 
 function afficherTransports() {
-  const zone = $("transports-arrets");
-  const donnees = dernierTransports;
-  if (!donnees) return;
-  const maintenant = Date.now();
-  if (!$("vue-transports").hidden) afficherDetailTransports(maintenant);
-
-  $("transports").dataset.etat = donnees.etat;
-  $("transports-etat").textContent = donnees.message;
-  afficherTrafic(donnees.trafic);
-
-  if (donnees.arrets.length === 0) {
-    zone.replaceChildren(element("h2", null, "Transports"));
-    return;
-  }
-  zone.replaceChildren(
-    ...donnees.arrets.map((arret) => {
-      const bloc = element("div", "arret");
-      bloc.append(element("h2", null, arret.nom));
-      if (arret.introuvable) {
-        bloc.append(element("p", "vide", "Arrêt inconnu d'Entur : vérifier son identifiant."));
-        return bloc;
-      }
-      const lignes = arret.sens.map((sens) => afficherSens(sens, maintenant)).filter(Boolean);
-      if (lignes.length === 0) {
-        bloc.append(element("p", "vide", "Aucun départ dans les 2 prochaines heures."));
-      } else {
-        const liste = element("ul", "sens-liste");
-        liste.append(...lignes);
-        bloc.append(liste);
-        if (liste.querySelector(".theorique")) {
-          bloc.append(element("p", "legende", "En gris : heure de l'horaire, sans suivi en temps réel."));
-        }
-      }
-      return bloc;
-    }),
-  );
+  afficherTramAccueil();
+  if (navigation.page === "tram") afficherVueTram();
 }
 
 async function chargerTransportsUneFois() {
@@ -280,223 +548,478 @@ async function chargerTransports() {
     if (!reponse.ok) throw new Error(`HTTP ${reponse.status}`);
     dernierTransports = await reponse.json();
     if (dernierTransports.etat === "attente") attente = RELECTURE_DEMARRAGE_MS;
-    afficherTransports();
   } catch (erreur) {
-    $("transports").dataset.etat = "indisponible";
-    $("transports-etat").textContent = "Serveur local injoignable.";
+    dernierTransports = {
+      ...(dernierTransports || { arrets: [], trafic: null }),
+      etat: "injoignable",
+      message: SERVEUR_INJOIGNABLE,
+    };
   }
+  afficherTransports();
   setTimeout(chargerTransports, attente);
 }
 
-// --- Vues plein écran (détails, menu de la semaine, fiche recette) ---------------------
-
-const pileDesVues = [];
-
-function ouvrirVue(id) {
-  const vue = $(id);
-  if (pileDesVues.at(-1) !== vue) pileDesVues.push(vue);
-  for (const autre of pileDesVues) autre.hidden = autre !== vue;
-  vue.scrollTop = 0;
-}
-
-function fermerVue() {
-  const vue = pileDesVues.pop();
-  if (vue) vue.hidden = true;
-  const precedente = pileDesVues.at(-1);
-  if (precedente) precedente.hidden = false;
-}
-
-for (const bouton of document.querySelectorAll("[data-fermer]")) {
-  bouton.addEventListener("click", fermerVue);
-}
-
-// Retour à l'accueil après 60 minutes sans toucher (D-020). Une fiche ouverte pendant la
-// cuisine reste donc affichée jusque-là.
-const RETOUR_ACCUEIL_MS = 60 * 60 * 1000;
-let dernierToucher = Date.now();
-
-for (const type of ["pointerdown", "keydown", "wheel"]) {
-  document.addEventListener(type, () => {
-    dernierToucher = Date.now();
-  }, { passive: true });
-}
-
-setInterval(() => {
-  if (pileDesVues.length > 0 && Date.now() - dernierToucher > RETOUR_ACCUEIL_MS) {
-    while (pileDesVues.length > 0) fermerVue();
-  }
-}, 60 * 1000);
-
-// --- Détail de la météo (toucher sur le bloc) ------------------------------------------
-
-function ligneDetail(point, premiere) {
-  const ligne = element("li");
-  const pluie = textePluie(point.pluie);
-  ligne.append(
-    element("span", "detail-quand", premiere),
-    pictogramme(point),
-    element("span", "detail-libelle", point.libelle),
-    element("span", "pluie", pluie),
-  );
-  return ligne;
-}
-
-function afficherDetailMeteo() {
-  const meteo = derniereMeteo;
-  if (!meteo) return;
-  $("detail-meteo-etat").textContent = meteo.message;
-  $("detail-heures").replaceChildren(
-    ...(meteo.heures || []).map((point) => {
-      const ligne = ligneDetail(point, point.heure);
-      ligne.insertBefore(temperature(point.temperature, "detail-temperature"), ligne.children[2]);
-      const vent = point.vent === null || point.vent === undefined ? "" : `${point.vent} m/s`;
-      ligne.append(element("span", "detail-vent", vent));
-      return ligne;
-    }),
-  );
-  $("detail-jours").replaceChildren(
-    ...(meteo.jours || []).map((jour) => {
-      const ligne = ligneDetail(jour, jour.nom);
-      const temperatures = element("span", "detail-temperature");
-      temperatures.append(temperature(jour.min), " / ", temperature(jour.max));
-      ligne.insertBefore(temperatures, ligne.children[2]);
-      return ligne;
-    }),
-  );
-}
-
-$("meteo").addEventListener("click", () => {
-  if (!derniereMeteo || !derniereMeteo.maintenant) return;
-  afficherDetailMeteo();
-  ouvrirVue("vue-meteo");
-});
-
-// --- Détail des départs (toucher sur le bloc) ------------------------------------------
-
-function texteDans(depart, maintenant) {
-  const minutes = (Date.parse(depart.heure) - maintenant) / 60000;
-  return minutes < 1 ? "< 1 min" : `${Math.floor(minutes)} min`;
-}
-
-const NB_DEPARTS_DETAIL = 5; // D-036 : les 5 prochains départs par sens
-const RELECTURE_SCHEMA_MS = 30 * 1000;
-
-function afficherMessagesTram(donnees) {
-  const messages = donnees.arrets.flatMap((arret) => arret.messages || []);
-  const zone = $("detail-messages");
-  if (messages.length === 0) {
-    zone.replaceChildren(element("p", "trafic-normal", "Trafic normal."));
-    return;
-  }
-  zone.replaceChildren(
-    ...messages.map((message) => {
-      const bloc = element("section", "message-trafic");
-      bloc.append(element("h3", null, message.titre));
-      if (message.texte) bloc.append(element("p", null, message.texte));
-      return bloc;
-    }),
-  );
-}
-
-// Schéma de la ligne : les arrêts en colonne, les trams qui arrivent entre deux arrêts.
-function afficherSchema(parcours) {
-  const zone = $("detail-schema");
-  if (!parcours || parcours.lignes.length === 0) {
-    zone.replaceChildren();
-    return;
-  }
-  const maintenant = Date.now();
-  zone.replaceChildren(
-    ...parcours.lignes.map((ligne) => {
-      const bloc = element("section", "schema");
-      bloc.append(element("h3", "vue-titre", `Ligne ${ligne.ligne} : où sont les trams`));
-      const liste = element("ol", "schema-arrets");
-      ligne.arrets.forEach((nom, rang) => {
-        const arret = element("li", rang === ligne.ici ? "schema-arret ici" : "schema-arret", nom);
-        liste.append(arret);
-        // Prochain tram d'un sens encore à son terminus : son heure de départ, sans position.
-        for (const attente of (ligne.attentes || []).filter((a) => a.rang === rang)) {
-          const heure = formatHeure.format(new Date(attente.heure));
-          liste.append(element("li", "schema-attente", `Prochain départ de ${attente.terminus} : ${heure}`));
-        }
-        for (const tram of ligne.trams.filter((t) => t.entre[0] === rang)) {
-          const fleche = tram.monte ? "↑" : "↓";
-          const dans = texteDans({ heure: tram.heure }, maintenant);
-          liste.append(element("li", "schema-tram", `${fleche} Tram vers ${tram.destination} · ici dans ${dans}`));
-        }
-      });
-      bloc.append(liste);
-      if (ligne.trams.length === 0) {
-        bloc.append(element("p", "vide", "Aucun tram en route vers l'arrêt avec un suivi en temps réel."));
-      }
-      return bloc;
-    }),
-    element("p", "legende", "Position estimée d'après l'heure réelle de passage aux arrêts."),
-  );
-}
-
-let minuterieSchema = null;
-
-async function chargerSchema() {
-  clearTimeout(minuterieSchema); // une seule relecture en attente, même si la vue est rouverte
-  if ($("vue-transports").hidden) return;
-  try {
-    const reponse = await fetch("/api/tram", { cache: "no-store" });
-    if (reponse.ok) afficherSchema(await reponse.json());
-  } catch (erreur) {
-    // Le schéma garde son dernier état ; nouvel essai dans 30 secondes.
-  }
-  minuterieSchema = setTimeout(chargerSchema, RELECTURE_SCHEMA_MS);
-}
-
-function afficherDetailTransports(maintenant) {
-  const donnees = dernierTransports;
-  if (!donnees) return;
-  $("detail-transports-etat").textContent = donnees.message;
-  afficherMessagesTram(donnees);
-  $("detail-transports").replaceChildren(
-    ...donnees.arrets.map((arret) => {
-      const bloc = element("section", "detail-arret");
-      bloc.append(element("h3", "vue-titre", arret.nom));
-      for (const sens of arret.sens) {
-        const departs = sens.departs
-          .filter((depart) => Date.parse(depart.heure) >= maintenant - DEPART_PASSE_MS)
-          .slice(0, NB_DEPARTS_DETAIL);
-        if (departs.length === 0) continue;
-        const titre = element("p", "detail-sens");
-        titre.append(
-          element("span", `numero mode-${sens.mode || "autre"}`, sens.ligne),
-          element("span", "destination", sens.destination),
-        );
-        const liste = element("ul", "detail-departs");
-        for (const depart of departs) {
-          let classe = "detail-depart";
-          if (depart.annule) classe += " annule";
-          else if (!depart.temps_reel) classe += " theorique";
-          const case_ = element("li", classe);
-          case_.append(
-            element("span", "detail-heure-depart", formatHeure.format(new Date(depart.heure))),
-            element("span", "detail-dans", depart.annule ? "Annulé" : texteDans(depart, maintenant)),
-          );
-          liste.append(case_);
-        }
-        bloc.append(titre, liste);
-      }
-      return bloc;
-    }),
-    element("p", "legende", "En gris : heure de l'horaire, sans suivi en temps réel."),
-  );
-}
-
-$("transports").addEventListener("click", () => {
+$("zone-tram").addEventListener("click", () => {
   if (!dernierTransports || dernierTransports.arrets.length === 0) return;
-  afficherDetailTransports(Date.now());
-  afficherSchema(null);
-  ouvrirVue("vue-transports");
+  dernierParcours = null;
+  ouvrirPage("tram");
+  afficherVueTram();
   chargerSchema();
 });
 
-// --- Texte des fiches ------------------------------------------------------------------
+// --- Vue Tram : départs, messages et schéma de la ligne (D-033) ------------------------
+
+const RELECTURE_SCHEMA_MS = 30 * 1000;
+const NB_ARRETS_DU_SCHEMA = 10; // au-delà, la partie éloignée de la ligne est resserrée
+
+let dernierParcours = null;
+let minuterieSchema = null;
+
+// Le sens d'un départ, d'après les terminus du schéma : vers le haut ou vers le bas.
+function flecheDuSens(destination) {
+  const ligne = dernierParcours && dernierParcours.lignes[0];
+  if (!ligne || ligne.arrets.length === 0) return null;
+  if (destination === ligne.arrets[0]) return "i-haut";
+  if (destination === ligne.arrets[ligne.arrets.length - 1]) return "i-bas";
+  return null;
+}
+
+function afficherVueTram() {
+  const donnees = dernierTransports;
+  if (!donnees || donnees.arrets.length === 0) return;
+  const premier = donnees.arrets[0];
+  $("tram-titre").replaceChildren(pastilleTram(lignesDe(premier), "pastille-tram grande"), document.createTextNode(premier.nom));
+  messageTechnique($("tram-message"), donnees.etat, donnees.message);
+
+  const maintenant = Date.now();
+  const droite = [];
+  // Messages de perturbation, en anglais (D-033), une seule fois chacun.
+  const vus = new Set();
+  for (const message of donnees.arrets.flatMap((arret) => arret.messages || [])) {
+    if (vus.has(message.titre)) continue;
+    vus.add(message.titre);
+    const bloc = element("div", "message-trafic");
+    const titre = element("div", "message-titre");
+    titre.append(icone("i-alerte"), document.createTextNode(message.titre));
+    bloc.append(titre);
+    if (message.texte) bloc.append(element("p", null, message.texte));
+    droite.push(bloc);
+  }
+  for (const arret of donnees.arrets) {
+    if (donnees.arrets.length > 1) droite.push(element("h2", "arret-titre", arret.nom));
+    const plusieursLignes = lignesDe(arret).length > 1;
+    for (const sens of arret.sens) {
+      const departs = departsAVenir(sens, maintenant, NB_DEPARTS_VUE);
+      if (departs.length === 0) continue;
+      const titre = element("h2", "sens-titre");
+      const fleche = flecheDuSens(sens.destination);
+      if (fleche) titre.append(icone(fleche));
+      if (plusieursLignes) titre.append(pastilleTram([sens.ligne]));
+      titre.append(document.createTextNode(`Vers ${sens.destination}`));
+      const liste = element("ul", "departs");
+      for (const depart of departs) {
+        const ligne = element("li", depart.annule ? "annule" : depart.temps_reel ? "" : "horaire");
+        ligne.append(
+          element("span", "d-heure", formatHeure.format(new Date(depart.heure))),
+          element("span", "d-min", depart.annule ? "Annulé" : texteMinutes(depart.heure, maintenant)),
+        );
+        if (!depart.annule && !depart.temps_reel) ligne.append(element("span", "d-note", "horaire"));
+        liste.append(ligne);
+      }
+      droite.push(titre, liste);
+    }
+  }
+  $("tram-droite").replaceChildren(...droite);
+}
+
+// Les arrêts montrés : celui de l'écran, ses voisins, et les deux terminus. Le reste de
+// la ligne est resserré en "N arrêts".
+function arretsVisibles(nombre, ici) {
+  const visibles = new Set([ici]);
+  let haut = ici;
+  let bas = ici;
+  while (visibles.size < NB_ARRETS_DU_SCHEMA && (haut > 0 || bas < nombre - 1)) {
+    if (haut > 0) visibles.add((haut -= 1));
+    if (visibles.size < NB_ARRETS_DU_SCHEMA && bas < nombre - 1) visibles.add((bas += 1));
+  }
+  visibles.add(0);
+  visibles.add(nombre - 1);
+  return visibles;
+}
+
+function afficherSchema() {
+  const schema = $("tram-schema");
+  const ligne = dernierParcours && dernierParcours.lignes[0];
+  if (!ligne || ligne.arrets.length < 2) {
+    schema.replaceChildren();
+    return;
+  }
+  const maintenant = Date.now();
+  const nombre = ligne.arrets.length;
+  const ici = ligne.ici >= 0 ? ligne.ici : 0;
+  const visibles = arretsVisibles(nombre, ici);
+
+  const terminusHaut = element("li", "terminus haut");
+  terminusHaut.append(icone("i-haut"), document.createTextNode(`Vers ${ligne.arrets[0]}`));
+  const elements = [terminusHaut];
+  let rang = 0;
+  while (rang < nombre) {
+    let classe = "arret-ligne";
+    if (rang === 0 || rang === nombre - 1) classe += " bout";
+    if (rang === ici) classe += " ici";
+    const arret = element("li", classe);
+    arret.append(document.createTextNode(ligne.arrets[rang]));
+    if (rang === ici) arret.append(element("span", "ici-marque", "Ici"));
+    // Prochain tram d'un sens encore à son terminus : son heure de départ.
+    for (const attente of (ligne.attentes || []).filter((a) => a.rang === rang)) {
+      const etiquette = element("span", "depart-terminus");
+      etiquette.append(
+        icone(rang === 0 ? "i-bas" : "i-haut"),
+        document.createTextNode(`Prochain départ : ${formatHeure.format(new Date(attente.heure))}`),
+      );
+      arret.append(etiquette);
+    }
+    elements.push(arret);
+    if (rang === nombre - 1) break;
+
+    if (visibles.has(rang + 1)) {
+      const entre = element("li", "entre");
+      for (const tram of ligne.trams.filter((t) => t.entre[0] === rang)) {
+        const marque = element("span", "tram-marque");
+        marque.append(icone(tram.monte ? "i-haut" : "i-bas"), document.createTextNode(texteMinutes(tram.heure, maintenant)));
+        entre.append(marque);
+      }
+      elements.push(entre);
+      rang += 1;
+    } else {
+      let suivant = rang + 1;
+      while (!visibles.has(suivant)) suivant += 1;
+      const caches = suivant - rang - 1;
+      const ellipse = element("li", "ellipse");
+      ellipse.append(element("span", null, caches === 1 ? "1 arrêt" : `${caches} arrêts`));
+      elements.push(ellipse);
+      rang = suivant;
+    }
+  }
+  const terminusBas = element("li", "terminus bas");
+  terminusBas.append(icone("i-bas"), document.createTextNode(`Vers ${ligne.arrets[nombre - 1]}`));
+  elements.push(terminusBas);
+  schema.replaceChildren(...elements);
+}
+
+async function chargerSchema() {
+  clearTimeout(minuterieSchema); // une seule relecture en attente, même si la vue est rouverte
+  if (navigation.page !== "tram") return;
+  try {
+    const reponse = await fetch("/api/tram", { cache: "no-store" });
+    if (reponse.ok) {
+      dernierParcours = await reponse.json();
+      afficherSchema();
+      afficherVueTram(); // les flèches des sens viennent du schéma
+    }
+  } catch (erreur) {
+    // Le schéma garde son dernier état ; nouvel essai dans 30 secondes.
+  }
+  if (navigation.page === "tram") minuterieSchema = setTimeout(chargerSchema, RELECTURE_SCHEMA_MS);
+}
+
+// --- Agenda ----------------------------------------------------------------------------
+
+const RELECTURE_AGENDA_MS = 60 * 1000;
+let dernierAgenda = null;
+
+// Une ligne d'événement. Un toucher ouvre son détail dans un panneau.
+function ligneEvenement(evenement) {
+  const ligne = element("li", evenement.termine ? "touchable termine" : "touchable");
+  ligne.append(element("span", "ev-heure", evenement.heure), element("span", "ev-titre", evenement.titre));
+  ligne.addEventListener("click", () => ouvrirEvenement(evenement));
+  return ligne;
+}
+
+function ouvrirEvenement(evenement) {
+  $("evenement-titre").textContent = evenement.titre;
+  $("evenement-quand").textContent = evenement.quand;
+  $("evenement-lieu").textContent = evenement.lieu;
+  $("evenement-lieu-zone").hidden = !evenement.lieu;
+  $("evenement-description").textContent = evenement.description;
+  $("evenement-description-zone").hidden = !evenement.description;
+  ouvrirPanneau("panneau-evenement");
+}
+
+function listeEvenements(evenements, classe) {
+  const liste = element("ul", classe || "evenements");
+  liste.append(...evenements.map(ligneEvenement));
+  return liste;
+}
+
+// Aujourd'hui, puis le début de demain s'il reste de la place (D-036).
+function afficherAgendaAccueil() {
+  const agenda = dernierAgenda;
+  const boite = $("agenda-accueil");
+  if (!agenda) return;
+  const contenu = [];
+  if (agenda.evenements.length > 0) {
+    contenu.push(listeEvenements(agenda.evenements));
+  } else if (agenda.etat === "ok") {
+    contenu.push(element("p", "vide", "Rien de prévu aujourd'hui."));
+  }
+  const demain = agenda.a_venir.find((jour) => jour.jour.startsWith("Demain"));
+  if (demain) {
+    contenu.push(element("h3", "sous-titre", "Demain"), listeEvenements(demain.evenements, "evenements demain"));
+  }
+  const message = element("p", "message-donnee");
+  messageTechnique(message, agenda.etat, agenda.message);
+  contenu.push(message);
+  boite.replaceChildren(...contenu);
+  if (navigation.page === "accueil") retirerCeQuiDeborde(boite);
+}
+
+// Les événements qui ne tiennent pas sont retirés, jamais coupés à moitié.
+function retirerCeQuiDeborde(boite) {
+  const deborde = () => boite.scrollHeight > boite.clientHeight + 1;
+  if (!deborde()) return;
+  const demain = boite.querySelector(".demain");
+  if (demain) {
+    while (deborde() && demain.children.length > 0) demain.lastElementChild.remove();
+    if (demain.children.length === 0) {
+      demain.remove();
+      boite.querySelector(".sous-titre").remove();
+    }
+  }
+  const liste = boite.querySelector(".evenements");
+  if (!liste || !deborde()) return;
+  let caches = 0;
+  while (deborde() && liste.children.length > 1) {
+    liste.lastElementChild.remove();
+    caches += 1;
+  }
+  if (caches === 0) return;
+  const plus = element("li", "plus");
+  const ecrire = () => {
+    plus.textContent = caches === 1 ? "Et 1 autre événement" : `Et ${caches} autres événements`;
+  };
+  ecrire();
+  liste.append(plus);
+  while (deborde() && liste.children.length > 1) {
+    plus.previousElementSibling.remove();
+    caches += 1;
+    ecrire();
+  }
+}
+
+function afficherSemaine() {
+  const agenda = dernierAgenda;
+  if (!agenda) return;
+  const jours = [{ jour: "Aujourd'hui", evenements: agenda.evenements }, ...agenda.a_venir];
+  const contenu = [];
+  for (const jour of jours) {
+    contenu.push(element("h2", "jour-choisi", jour.jour));
+    if (jour.evenements.length > 0) contenu.push(listeEvenements(jour.evenements));
+    else contenu.push(element("p", "vide", "Rien de prévu."));
+  }
+  if (agenda.a_venir.length === 0 && agenda.etat === "ok") {
+    contenu.push(element("p", "vide", "Rien de prévu dans les 7 prochains jours."));
+  }
+  const message = element("p", "message-donnee");
+  messageTechnique(message, agenda.etat, agenda.message);
+  contenu.push(message);
+  $("agenda-semaine").replaceChildren(...contenu);
+}
+
+function afficherAgenda(agenda) {
+  dernierAgenda = agenda;
+  afficherAgendaAccueil();
+  if (navigation.page === "agenda") afficherSemaine();
+}
+
+async function chargerAgenda() {
+  let attente = RELECTURE_AGENDA_MS;
+  try {
+    const reponse = await fetch("/api/agenda", { cache: "no-store" });
+    if (!reponse.ok) throw new Error(`HTTP ${reponse.status}`);
+    const agenda = await reponse.json();
+    afficherAgenda(agenda);
+    if (agenda.etat === "attente") attente = RELECTURE_DEMARRAGE_MS;
+  } catch (erreur) {
+    afficherAgenda({
+      ...(dernierAgenda || { evenements: [], a_venir: [] }),
+      etat: "injoignable",
+      message: SERVEUR_INJOIGNABLE,
+    });
+    attente = RELECTURE_APRES_ERREUR_MS;
+  }
+  setTimeout(chargerAgenda, attente);
+}
+
+// Onglets de la vue Agenda : ils changent le contenu sans ajouter de niveau.
+function choisirOnglet(mois) {
+  $("onglet-semaine").classList.toggle("actif", !mois);
+  $("onglet-mois").classList.toggle("actif", mois);
+  $("onglet-semaine").setAttribute("aria-selected", String(!mois));
+  $("onglet-mois").setAttribute("aria-selected", String(mois));
+  $("agenda-semaine").hidden = mois;
+  $("agenda-mois").hidden = !mois;
+  $("page-agenda").scrollTop = 0;
+  if (mois) ouvrirMoisCourant();
+  else afficherSemaine();
+}
+
+$("voir-semaine").addEventListener("click", () => {
+  ouvrirPage("agenda");
+  choisirOnglet(false);
+});
+$("onglet-semaine").addEventListener("click", () => choisirOnglet(false));
+$("onglet-mois").addEventListener("click", () => choisirOnglet(true));
+
+// --- Agenda, onglet "Mois" : tout l'agenda, passé et avenir, un mois à la fois --------
+
+const JOURS_COURTS = ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"];
+
+let moisAffiche = null; // { annee, mois } avec mois de 1 à 12
+let jourChoisi = null; // "2027-04-04"
+let dernierMois = null;
+let numeroDeDemande = 0;
+
+function aujourdhuiAOslo() {
+  // Date du jour à Oslo, quel que soit le réglage de la machine.
+  const [annee, mois, jour] = new Intl.DateTimeFormat("sv-SE", { timeZone: FUSEAU })
+    .format(new Date())
+    .split("-")
+    .map(Number);
+  return { annee, mois, jour };
+}
+
+function cleDuMois({ annee, mois }) {
+  return `${String(annee).padStart(4, "0")}-${String(mois).padStart(2, "0")}`;
+}
+
+function decalerMois(ecart) {
+  let mois = moisAffiche.mois + ecart;
+  let annee = moisAffiche.annee;
+  while (mois < 1) { mois += 12; annee -= 1; }
+  while (mois > 12) { mois -= 12; annee += 1; }
+  chargerMois({ annee, mois }, null);
+}
+
+function afficherJourChoisi() {
+  const donnees = dernierMois;
+  const jour = donnees && donnees.jours.find((j) => j.date === jourChoisi);
+  for (const case_ of $("mois-grille").querySelectorAll("button")) {
+    case_.classList.toggle("choisi", case_.dataset.date === jourChoisi);
+  }
+  if (!jour) {
+    $("mois-jour-titre").textContent = "";
+    $("mois-jour-evenements").replaceChildren();
+    return;
+  }
+  $("mois-jour-titre").textContent = jour.titre;
+  $("mois-jour-evenements").replaceChildren(
+    ...(jour.evenements.length > 0
+      ? jour.evenements.map(ligneEvenement)
+      : [element("li", "vide", "Rien de prévu ce jour-là.")]),
+  );
+}
+
+function afficherMois(donnees) {
+  dernierMois = donnees;
+  $("mois-titre").textContent = majuscule(donnees.titre);
+  messageTechnique($("mois-etat"), donnees.etat, donnees.message);
+  const cases = JOURS_COURTS.map((nom) => element("li", "nom-jour", nom));
+  for (let i = 0; i < donnees.decalage; i += 1) cases.push(element("li", "vide-case"));
+  for (const jour of donnees.jours) {
+    const case_ = bouton(jour.aujourdhui ? "aujourdhui" : "", String(jour.numero), () => {
+      jourChoisi = jour.date;
+      afficherJourChoisi();
+    });
+    case_.dataset.date = jour.date;
+    // Un point par événement, trois au plus.
+    for (let i = 0; i < Math.min(3, jour.evenements.length); i += 1) case_.append(element("i"));
+    const li = element("li");
+    li.append(case_);
+    cases.push(li);
+  }
+  $("mois-grille").replaceChildren(...cases);
+  const { annee, mois } = aujourdhuiAOslo();
+  $("mois-aujourdhui").hidden = cleDuMois(moisAffiche) === cleDuMois({ annee, mois });
+  afficherJourChoisi();
+}
+
+async function chargerMois(mois, jour) {
+  moisAffiche = mois;
+  jourChoisi = jour;
+  const demande = (numeroDeDemande += 1);
+  $("mois-titre").textContent = cleDuMois(mois);
+  try {
+    const reponse = await fetch(`/api/agenda/mois?mois=${cleDuMois(mois)}`, { cache: "no-store" });
+    if (!reponse.ok) throw new Error(`HTTP ${reponse.status}`);
+    const donnees = await reponse.json();
+    if (demande !== numeroDeDemande) return; // un autre mois a été demandé entre-temps
+    afficherMois(donnees);
+  } catch (erreur) {
+    if (demande !== numeroDeDemande) return;
+    messageTechnique($("mois-etat"), "injoignable", SERVEUR_INJOIGNABLE);
+  }
+}
+
+function ouvrirMoisCourant() {
+  const { annee, mois, jour } = aujourdhuiAOslo();
+  chargerMois({ annee, mois }, `${cleDuMois({ annee, mois })}-${String(jour).padStart(2, "0")}`);
+}
+
+$("mois-precedent").addEventListener("click", () => decalerMois(-1));
+$("mois-suivant").addEventListener("click", () => decalerMois(1));
+$("mois-aujourdhui").addEventListener("click", ouvrirMoisCourant);
+
+// --- Repas : zone "Ce soir" et vue Repas (bande des 7 jours et fiche) -------------------
+
+const RELECTURE_REPAS_MS = 5 * 60 * 1000;
+let dernierRepas = null;
+let platChoisi = null; // rang dans la semaine
+let numeroDeFiche = 0;
+
+function dateDuPlat(plat) {
+  return plat.date ? new Date(`${plat.date}T12:00:00Z`) : null;
+}
+
+function afficherSoir() {
+  const repas = dernierRepas;
+  const zone = $("zone-soir");
+  const texte = element("div", "soir-texte");
+  texte.append(element("h2", null, "Ce soir"));
+  const contenu = [texte];
+  if (repas.ce_soir) {
+    texte.append(element("div", "plat", repas.ce_soir.titre));
+    if (repas.ce_soir.temps) contenu.push(element("span", "plat-temps", repas.ce_soir.temps));
+  } else if (repas.semaine.length > 0) {
+    texte.append(element("div", "plat discret", "Pas de plat prévu"));
+  }
+  const message = element("p", "message-donnee");
+  messageTechnique(message, repas.etat, repas.message);
+  texte.append(message);
+  if (repas.semaine.length > 0) contenu.push(icone("i-suite", "fleche"));
+  zone.replaceChildren(...contenu);
+}
+
+function afficherBandeDesJours() {
+  const repas = dernierRepas;
+  $("repas-jours").replaceChildren(
+    ...repas.semaine.map((plat, rang) => {
+      let classe = rang === platChoisi ? "choisi" : "";
+      if (plat.passe) classe += " passe";
+      const date = dateDuPlat(plat);
+      const case_ = bouton(classe.trim(), null, () => choisirPlat(rang));
+      if (date) {
+        const nom = majuscule(formatJourCourt.format(date).replace(".", ""));
+        case_.append(document.createTextNode(nom), element("b", null, formatNumeroDuJour.format(date)));
+      } else {
+        case_.append(element("b", null, plat.jour));
+      }
+      const li = element("li");
+      li.append(case_);
+      return li;
+    }),
+  );
+}
 
 // Un texte arrive en morceaux : {texte, gras, italique}. Rien n'est lu comme du HTML.
 function texteRiche(morceaux, balise = "span", classe) {
@@ -540,75 +1063,263 @@ function rendreBloc(bloc) {
   return document.createTextNode("");
 }
 
-async function ouvrirFiche(plat) {
-  $("fiche-titre").textContent = plat.titre;
-  $("fiche-temps").textContent = plat.temps ? `${plat.jour} · ${plat.temps}` : plat.jour;
-  const contenu = $("fiche-contenu");
-  contenu.replaceChildren(element("p", "vide", "Chargement de la fiche…"));
-  ouvrirVue("vue-fiche");
-  if (!plat.slug) {
+// Titre de partie sans son pictogramme : "⚠️ À savoir" donne "À savoir".
+function sansPictogramme(texte) {
+  return (texte || "").replace(/^[^\p{L}\p{N}(]+/u, "").trim();
+}
+
+// Le petit résumé du haut de la fiche, sans ses émojis.
+function sansEmojis(morceaux) {
+  return morceaux
+    .map((morceau) => ({ ...morceau, texte: morceau.texte.replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, "") }))
+    .filter((morceau) => morceau.texte.trim() !== "");
+}
+
+// Le résumé des fiches commence par le temps ("46 min · Truite · … · N personnes"), déjà
+// écrit dans l'en-tête : on retire ce premier morceau et garde le reste.
+function sansLeTemps(morceaux) {
+  const texte = morceaux.map((morceau) => morceau.texte).join("");
+  const estUnTemps = (debut) => /^\d+\s*(min|h)(\s*\d+(\s*min)?)?$/i.test(debut.trim());
+  const separateur = texte.indexOf("·");
+  if (separateur < 0) return estUnTemps(texte) ? [] : morceaux;
+  if (!estUnTemps(texte.slice(0, separateur))) return morceaux;
+  let aRetirer = separateur + 1; // caractères à retirer au début, jusqu'au "·" compris
+  const reste = [];
+  for (const morceau of morceaux) {
+    if (aRetirer >= morceau.texte.length) {
+      aRetirer -= morceau.texte.length;
+      continue;
+    }
+    reste.push({ ...morceau, texte: morceau.texte.slice(aRetirer) });
+    aRetirer = 0;
+  }
+  if (reste.length) reste[0] = { ...reste[0], texte: reste[0].texte.trimStart() };
+  return reste.filter((morceau) => morceau.texte.trim() !== "");
+}
+
+function sortesDeSection(titre) {
+  const nom = sansPictogramme(titre).toLowerCase();
+  if (nom.startsWith("à savoir") || nom.startsWith("à lire")) return "a-savoir";
+  if (nom.startsWith("ingrédients")) return "ingredients";
+  if (nom.startsWith("mise en place")) return "mise-en-place";
+  if (nom.startsWith("étapes")) return "etapes";
+  if (nom.startsWith("astuce")) return "astuce";
+  if (nom.startsWith("timing")) return "timing";
+  return "autre";
+}
+
+// Les ingrédients : les groupes en gras ("Pour la sauce") puis leurs listes.
+function blocsDesIngredients(blocs) {
+  return blocs.map((bloc) => {
+    if (bloc.type === "paragraphe") return texteRiche(bloc.texte, "p", "groupe");
+    if (bloc.type === "liste" || bloc.type === "etapes") {
+      const liste = element("ul");
+      liste.append(...bloc.elements.map((morceaux) => texteRiche(morceaux, "li")));
+      return liste;
+    }
+    return rendreBloc(bloc);
+  });
+}
+
+// "Timing" : un tableau "Minute | Action" devient un déroulé sur une ligne verticale.
+function deroule(tableau) {
+  const liste = element("ol", "ligne-temps");
+  for (const ligne of tableau.lignes) {
+    if (ligne.length < 2) continue;
+    const moment = ligne[0].map((m) => m.texte).join("").trim();
+    const quand = /^\d+$/.test(moment) ? `${moment} min` : moment;
+    const li = element("li");
+    li.append(element("span", "t", quand), texteRiche(ligne[1], "span", "quoi"));
+    liste.append(li);
+  }
+  return liste;
+}
+
+let recetteOuverte = null; // { titre, etapes: [morceaux], ingredients: [blocs] }
+let etapeEnCours = 0;
+
+function rendreFiche(recette, plat, entete, contenu) {
+  const parties = {};
+  const autres = [];
+  for (const section of recette.sections) {
+    const sorte = section.titre ? sortesDeSection(section.titre) : "intro";
+    if (sorte === "autre" || parties[sorte]) autres.push(section);
+    else parties[sorte] = section;
+  }
+  const listes = (section, type) => (section ? section.blocs.filter((b) => b.type === type) : []);
+  const etapes = listes(parties.etapes, "etapes").flatMap((b) => b.elements);
+  const ingredients = parties.ingredients ? parties.ingredients.blocs : [];
+  const nbIngredients = listes(parties.ingredients, "liste").reduce((n, b) => n + b.elements.length, 0);
+  recetteOuverte = { titre: recette.titre || plat.titre, etapes, ingredients };
+
+  // En-tête : temps, nombre d'ingrédients et d'étapes, et le bouton du pas à pas.
+  const resume = [recette.temps || plat.temps];
+  if (nbIngredients) resume.push(`${nbIngredients} ingrédients`);
+  if (etapes.length) resume.push(etapes.length === 1 ? "1 étape" : `${etapes.length} étapes`);
+  entete.querySelector(".vue-sous-titre").textContent = resume.filter(Boolean).join(" · ");
+  if (etapes.length > 0) {
+    const cuisiner = bouton("bouton-principal bouton-cuisiner", "Pas à pas", ouvrirPasAPas);
+    cuisiner.append(icone("i-suite"));
+    entete.append(cuisiner);
+  }
+
+  const elements = [];
+  const intro = parties.intro && parties.intro.blocs.find((b) => b.type === "paragraphe");
+  let resumeIntro = intro ? sansEmojis(intro.texte) : [];
+  if (resume[0]) resumeIntro = sansLeTemps(resumeIntro); // le temps reste s'il manque dans l'en-tête
+  if (resumeIntro.length) elements.push(texteRiche(resumeIntro, "p", "fiche-intro"));
+
+  if (parties["a-savoir"]) {
+    const bloc = element("aside", "a-savoir");
+    bloc.append(element("h2", null, sansPictogramme(parties["a-savoir"].titre)), ...parties["a-savoir"].blocs.map(rendreBloc));
+    elements.push(bloc);
+  }
+
+  if (parties.ingredients || parties.etapes || parties["mise-en-place"]) {
+    const colonnes = element("div", "recette-colonnes");
+    const gauche = element("div", "ingredients");
+    if (parties.ingredients) gauche.append(element("h2", null, "Ingrédients"), ...blocsDesIngredients(ingredients));
+    const droite = element("div", "etapes");
+    for (const sorte of ["mise-en-place", "etapes"]) {
+      const section = parties[sorte];
+      if (!section) continue;
+      droite.append(element("h2", null, sansPictogramme(section.titre)), ...section.blocs.map(rendreBloc));
+    }
+    colonnes.append(gauche, droite);
+    elements.push(colonnes);
+  }
+
+  if (parties.astuce) {
+    const bloc = element("aside", "astuce");
+    bloc.append(element("h2", null, sansPictogramme(parties.astuce.titre)), ...parties.astuce.blocs.map(rendreBloc));
+    elements.push(bloc);
+  }
+
+  if (parties.timing) {
+    const bloc = element("section", "deroule");
+    bloc.append(element("h2", "section-titre", "Déroulé"));
+    for (const b of parties.timing.blocs) bloc.append(b.type === "tableau" ? deroule(b) : rendreBloc(b));
+    elements.push(bloc);
+  }
+
+  for (const section of autres) {
+    const bloc = element("section", "fiche-section");
+    bloc.append(element("h2", null, sansPictogramme(section.titre)), ...section.blocs.map(rendreBloc));
+    elements.push(bloc);
+  }
+  contenu.replaceChildren(...elements);
+}
+
+async function choisirPlat(rang) {
+  platChoisi = rang;
+  fermerPasAPas();
+  afficherBandeDesJours();
+  const plat = dernierRepas.semaine[rang];
+  const fiche = $("repas-fiche");
+  const demande = (numeroDeFiche += 1);
+  recetteOuverte = null;
+
+  const entete = element("header", "vue-entete recette-entete");
+  const titres = element("div");
+  const date = dateDuPlat(plat);
+  const surTitre = plat.aujourdhui ? "Ce soir" : date ? majuscule(formatDate.format(date)) : plat.jour;
+  const h1 = element("h1", null, plat.titre);
+  titres.append(element("p", "vue-sur-titre", surTitre), h1, element("p", "vue-sous-titre", plat.temps || ""));
+  entete.append(titres);
+  const message = element("p", "message-donnee");
+  messageTechnique(message, dernierRepas.etat, dernierRepas.message);
+  const contenu = element("div", "fiche-contenu");
+  fiche.replaceChildren(entete, message, contenu);
+  $("page-repas").scrollTop = 0;
+
+  if (!plat.slug || !plat.fiche) {
     contenu.replaceChildren(element("p", "vide", "Pas de fiche pour ce plat."));
     return;
   }
+  contenu.replaceChildren(element("p", "vide", "Chargement de la fiche…"));
   try {
-    const reponse = await fetch(`/api/recette?slug=${encodeURIComponent(plat.slug)}`, {
-      cache: "no-store",
-    });
+    const reponse = await fetch(`/api/recette?slug=${encodeURIComponent(plat.slug)}`, { cache: "no-store" });
     if (!reponse.ok) throw new Error(`HTTP ${reponse.status}`);
-    const fiche = await reponse.json();
-    if (fiche.titre) $("fiche-titre").textContent = fiche.titre;
-    contenu.replaceChildren(
-      ...fiche.sections.map((section) => {
-        const zone = element("section", "fiche-section");
-        if (section.titre) zone.append(element(section.niveau > 2 ? "h4" : "h3", null, section.titre));
-        zone.append(...section.blocs.map(rendreBloc));
-        return zone;
-      }),
-    );
+    const recette = await reponse.json();
+    if (demande !== numeroDeFiche) return; // un autre jour a été choisi entre-temps
+    if (recette.titre) h1.textContent = recette.titre;
+    rendreFiche(recette, plat, entete, contenu);
   } catch (erreur) {
+    if (demande !== numeroDeFiche) return;
     contenu.replaceChildren(element("p", "vide", "Fiche introuvable pour l'instant."));
   }
 }
 
-// --- Dîner et menu de la semaine -------------------------------------------------------
+// --- Pas à pas : une étape à la fois, en très grand (D-039) ----------------------------
 
-const RELECTURE_REPAS_MS = 5 * 60 * 1000;
+const TAILLE_ETAPE_PX = 104;
+const TAILLE_ETAPE_MIN_PX = 44;
 
-function boutonPlat(plat, classe) {
-  const bouton = element("button", classe);
-  bouton.type = "button";
-  bouton.append(element("span", "plat-titre", plat.titre));
-  if (plat.temps) bouton.append(element("span", "plat-temps", plat.temps));
-  bouton.addEventListener("click", () => ouvrirFiche(plat));
-  return bouton;
+function ouvrirPasAPas() {
+  if (!recetteOuverte || recetteOuverte.etapes.length === 0) return;
+  // Dans le pas à pas, "‹ Fiche" prend la place du retour à l'accueil.
+  $("repas-haut").hidden = true;
+  $("repas-jours").hidden = true;
+  $("repas-fiche").hidden = true;
+  $("repas-cuisine").hidden = false;
+  $("cuisine-titre").textContent = recetteOuverte.titre;
+  $("page-repas").scrollTop = 0;
+  afficherEtape(0);
 }
 
-function afficherRepas(repas) {
-  $("diner").dataset.etat = repas.etat;
-  $("diner-etat").textContent = repas.message;
-  $("bouton-menu").hidden = repas.semaine.length === 0;
+function fermerPasAPas() {
+  $("repas-cuisine").hidden = true;
+  $("repas-haut").hidden = false;
+  $("repas-jours").hidden = false;
+  $("repas-fiche").hidden = false;
+}
 
-  const zone = $("diner-contenu");
-  if (repas.ce_soir) {
-    zone.replaceChildren(boutonPlat(repas.ce_soir, "diner-plat"));
-  } else if (repas.semaine.length > 0) {
-    zone.replaceChildren(element("p", "vide", "Pas de plat prévu ce soir dans le menu."));
-  } else {
-    zone.replaceChildren();
-  }
+function texteSimple(morceaux) {
+  return morceaux.map((morceau) => morceau.texte).join("");
+}
 
-  $("menu-titre").textContent = repas.titre || "Menu de la semaine";
-  $("menu-liste").replaceChildren(
-    ...repas.semaine.map((plat) => {
-      const ligne = element("li");
-      if (plat.aujourdhui) ligne.classList.add("aujourdhui");
-      if (plat.passe) ligne.classList.add("passe");
-      const bouton = boutonPlat(plat, "menu-plat");
-      bouton.prepend(element("span", "plat-jour", plat.jour));
-      ligne.append(bouton);
-      return ligne;
-    }),
+function afficherEtape(rang) {
+  const etapes = recetteOuverte.etapes;
+  etapeEnCours = Math.max(0, Math.min(etapes.length - 1, rang));
+  const progression = $("cuisine-progression");
+  progression.style.gridTemplateColumns = `repeat(${etapes.length}, 1fr)`;
+  progression.replaceChildren(
+    ...etapes.map((_, i) => element("i", i < etapeEnCours ? "fait" : i === etapeEnCours ? "actuel" : "")),
   );
+  $("cuisine-numero").textContent = `Étape ${etapeEnCours + 1} sur ${etapes.length}`;
+  const texte = $("cuisine-texte");
+  texte.replaceChildren(texteRiche(etapes[etapeEnCours], "p"));
+  const suivante = etapes[etapeEnCours + 1];
+  $("cuisine-ensuite").replaceChildren(
+    element("span", "discret", suivante ? "Ensuite" : "C'est la dernière étape"),
+    ...(suivante ? [element("span", "suite", texteSimple(suivante))] : []),
+  );
+  $("cuisine-precedente").disabled = etapeEnCours === 0;
+  $("cuisine-suivante").disabled = etapeEnCours === etapes.length - 1;
+  // Une étape longue s'écrit plus petit, pour tenir sans défiler.
+  let taille = TAILLE_ETAPE_PX;
+  texte.style.fontSize = `${taille}px`;
+  while (texte.scrollHeight > texte.clientHeight + 1 && taille > TAILLE_ETAPE_MIN_PX) {
+    taille -= 4;
+    texte.style.fontSize = `${taille}px`;
+  }
+}
+
+$("cuisine-fiche").addEventListener("click", () => {
+  fermerPasAPas();
+  $("page-repas").scrollTop = 0;
+});
+$("cuisine-precedente").addEventListener("click", () => afficherEtape(etapeEnCours - 1));
+$("cuisine-suivante").addEventListener("click", () => afficherEtape(etapeEnCours + 1));
+$("cuisine-ingredients").addEventListener("click", () => {
+  $("ingredients-contenu").replaceChildren(...blocsDesIngredients(recetteOuverte ? recetteOuverte.ingredients : []));
+  ouvrirPanneau("panneau-ingredients");
+});
+
+function afficherRepas(repas) {
+  dernierRepas = repas;
+  afficherSoir();
+  if (navigation.page === "repas") afficherBandeDesJours();
 }
 
 async function chargerRepas() {
@@ -620,210 +1331,29 @@ async function chargerRepas() {
     afficherRepas(repas);
     if (repas.etat === "attente") attente = RELECTURE_DEMARRAGE_MS;
   } catch (erreur) {
-    $("diner").dataset.etat = "indisponible";
-    $("diner-etat").textContent = "Serveur local injoignable.";
+    afficherRepas({
+      ...(dernierRepas || { ce_soir: null, semaine: [] }),
+      etat: "injoignable",
+      message: SERVEUR_INJOIGNABLE,
+    });
     attente = RELECTURE_APRES_ERREUR_MS;
   }
   setTimeout(chargerRepas, attente);
 }
 
-$("bouton-menu").addEventListener("click", () => ouvrirVue("vue-menu"));
-
-// --- Agenda du jour --------------------------------------------------------------------
-
-const RELECTURE_AGENDA_MS = 60 * 1000;
-
-let dernierAgenda = null;
-
-// Une ligne d'événement. Un toucher ouvre son détail (heure de fin, lieu, description).
-function ligneEvenement(evenement) {
-  const ligne = element("li", evenement.termine ? "evenement termine" : "evenement");
-  ligne.append(
-    element("span", "evenement-heure", evenement.heure),
-    element("span", "evenement-titre", evenement.titre),
-  );
-  ligne.addEventListener("click", (clic) => {
-    clic.stopPropagation(); // le bloc lui-même ouvre la vue "À venir"
-    ouvrirEvenement(evenement);
-  });
-  return ligne;
-}
-
-function ouvrirEvenement(evenement) {
-  $("evenement-titre").textContent = evenement.titre;
-  $("evenement-quand").textContent = evenement.quand;
-  $("evenement-lieu").textContent = evenement.lieu;
-  $("evenement-lieu-zone").hidden = !evenement.lieu;
-  $("evenement-description").textContent = evenement.description;
-  $("evenement-description-zone").hidden = !evenement.description;
-  ouvrirVue("vue-evenement");
-}
-
-function afficherAVenir() {
-  const agenda = dernierAgenda;
-  if (!agenda) return;
-  $("a-venir-etat").textContent = agenda.message;
-  const zone = $("a-venir-jours");
-  if (agenda.a_venir.length === 0) {
-    zone.replaceChildren(element("p", "vide", "Rien de prévu dans les 7 prochains jours."));
-    return;
-  }
-  zone.replaceChildren(
-    ...agenda.a_venir.map((jour) => {
-      const bloc = element("section", "a-venir-jour");
-      const liste = element("ul", "agenda-liste");
-      liste.append(...jour.evenements.map(ligneEvenement));
-      bloc.append(element("h3", "vue-titre", jour.jour), liste);
-      return bloc;
-    }),
-  );
-}
-
-function afficherAgenda(agenda) {
-  dernierAgenda = agenda;
-  $("agenda").dataset.etat = agenda.etat;
-  $("agenda-etat").textContent = agenda.message;
-  if (!$("vue-a-venir").hidden) afficherAVenir();
-  const liste = $("agenda-liste");
-  if (agenda.evenements.length === 0) {
-    const vide = agenda.etat === "ok" ? "Rien de prévu aujourd'hui." : "";
-    liste.replaceChildren(...(vide ? [element("li", "vide", vide)] : []));
-    return;
-  }
-  liste.replaceChildren(...agenda.evenements.map(ligneEvenement));
-}
-
-// --- Vue "Mois" : tout l'agenda, passé et avenir, un mois à la fois -------------------
-
-const JOURS_COURTS = ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"];
-
-let moisAffiche = null; // { annee, mois } avec mois de 1 à 12
-let jourChoisi = null; // "2027-04-04"
-let dernierMois = null;
-let numeroDeDemande = 0;
-
-function moisDAujourdhui() {
-  // Date du jour à Oslo, quel que soit le réglage de la machine.
-  const [annee, mois, jour] = new Intl.DateTimeFormat("sv-SE", { timeZone: FUSEAU })
-    .format(new Date())
-    .split("-")
-    .map(Number);
-  return { annee, mois, jour };
-}
-
-function cleDuMois({ annee, mois }) {
-  return `${String(annee).padStart(4, "0")}-${String(mois).padStart(2, "0")}`;
-}
-
-function decalerMois(ecart) {
-  let mois = moisAffiche.mois + ecart;
-  let annee = moisAffiche.annee;
-  while (mois < 1) { mois += 12; annee -= 1; }
-  while (mois > 12) { mois -= 12; annee += 1; }
-  chargerMois({ annee, mois }, null);
-}
-
-function afficherJourChoisi() {
-  const donnees = dernierMois;
-  const jour = donnees && donnees.jours.find((j) => j.date === jourChoisi);
-  for (const case_ of $("mois-grille").querySelectorAll(".mois-jour")) {
-    case_.classList.toggle("choisi", case_.dataset.date === jourChoisi);
-  }
-  if (!jour) {
-    $("mois-jour-titre").textContent = "";
-    $("mois-jour-evenements").replaceChildren();
-    return;
-  }
-  $("mois-jour-titre").textContent = jour.titre;
-  $("mois-jour-evenements").replaceChildren(
-    ...(jour.evenements.length > 0
-      ? jour.evenements.map(ligneEvenement)
-      : [element("li", "vide", "Rien de prévu ce jour-là.")]),
-  );
-}
-
-function afficherMois(donnees) {
-  dernierMois = donnees;
-  $("mois-titre").textContent = donnees.titre;
-  $("mois-etat").textContent = donnees.message;
-  const grille = $("mois-grille");
-  const cases = JOURS_COURTS.map((nom) => element("li", "mois-entete", nom));
-  for (let i = 0; i < donnees.decalage; i += 1) cases.push(element("li", "mois-vide"));
-  for (const jour of donnees.jours) {
-    const case_ = element("li", "mois-jour");
-    case_.dataset.date = jour.date;
-    if (jour.aujourdhui) case_.classList.add("aujourdhui");
-    case_.append(element("span", "mois-numero", String(jour.numero)));
-    const nombre = jour.evenements.length;
-    if (nombre > 0) case_.append(element("span", "mois-nombre", nombre === 1 ? "1 évén." : `${nombre} évén.`));
-    case_.addEventListener("click", () => {
-      jourChoisi = jour.date;
-      afficherJourChoisi();
-    });
-    cases.push(case_);
-  }
-  grille.replaceChildren(...cases);
-  afficherJourChoisi();
-}
-
-async function chargerMois(mois, jour) {
-  moisAffiche = mois;
-  jourChoisi = jour;
-  const demande = (numeroDeDemande += 1);
-  $("mois-titre").textContent = cleDuMois(mois);
-  $("mois-etat").textContent = "Chargement du mois…";
-  try {
-    const reponse = await fetch(`/api/agenda/mois?mois=${cleDuMois(mois)}`, { cache: "no-store" });
-    if (!reponse.ok) throw new Error(`HTTP ${reponse.status}`);
-    const donnees = await reponse.json();
-    if (demande !== numeroDeDemande) return; // un autre mois a été demandé entre-temps
-    afficherMois(donnees);
-  } catch (erreur) {
-    if (demande !== numeroDeDemande) return;
-    $("mois-etat").textContent = "Serveur local injoignable.";
-  }
-}
-
-function ouvrirMoisCourant() {
-  const { annee, mois, jour } = moisDAujourdhui();
-  const date = `${cleDuMois({ annee, mois })}-${String(jour).padStart(2, "0")}`;
-  chargerMois({ annee, mois }, date);
-}
-
-$("bouton-mois").addEventListener("click", () => {
-  ouvrirMoisCourant();
-  ouvrirVue("vue-mois");
-});
-$("mois-precedent").addEventListener("click", () => decalerMois(-1));
-$("mois-suivant").addEventListener("click", () => decalerMois(1));
-$("mois-aujourdhui").addEventListener("click", ouvrirMoisCourant);
-
-$("agenda").addEventListener("click", () => {
-  if (!dernierAgenda || !["ok", "ancienne"].includes(dernierAgenda.etat)) return;
-  afficherAVenir();
-  ouvrirVue("vue-a-venir");
+$("zone-soir").addEventListener("click", () => {
+  if (!dernierRepas || dernierRepas.semaine.length === 0) return;
+  // Le jour choisi : aujourd'hui, sinon le premier jour qui n'est pas passé.
+  let rang = dernierRepas.semaine.findIndex((plat) => plat.aujourdhui);
+  if (rang < 0) rang = Math.max(0, dernierRepas.semaine.findIndex((plat) => !plat.passe));
+  ouvrirPage("repas");
+  choisirPlat(rang);
 });
 
-async function chargerAgenda() {
-  let attente = RELECTURE_AGENDA_MS;
-  try {
-    const reponse = await fetch("/api/agenda", { cache: "no-store" });
-    if (!reponse.ok) throw new Error(`HTTP ${reponse.status}`);
-    const agenda = await reponse.json();
-    afficherAgenda(agenda);
-    if (agenda.etat === "attente") attente = RELECTURE_DEMARRAGE_MS;
-  } catch (erreur) {
-    $("agenda").dataset.etat = "indisponible";
-    $("agenda-etat").textContent = "Serveur local injoignable.";
-    attente = RELECTURE_APRES_ERREUR_MS;
-  }
-  setTimeout(chargerAgenda, attente);
-}
+// --- Radio en direct (D-032) -----------------------------------------------------------
 
-// --- Radio en direct (D-032) ----------------------------------------------------------
-
-// Le son continue quand la page revient seule à l'accueil (D-020) : la balise audio
-// est hors des vues. Il s'arrête quand on éteint l'écran (voir eteindre()).
+// Le son continue quand on revient à l'accueil : la balise audio est hors des pages.
+// Il s'arrête quand on éteint l'écran (voir eteindre()).
 const PAS_DE_VOLUME = 0.1;
 const NB_RECONNEXIONS = 3;
 const ATTENTE_RECONNEXION_MS = 5000;
@@ -840,12 +1370,24 @@ function son() {
 }
 
 function afficherRadio(texte) {
-  $("radio-etat").textContent = texte;
-  for (const bouton of $("radio-stations").querySelectorAll("button")) {
-    bouton.classList.toggle("en-ecoute", radio.station !== null && bouton.dataset.id === radio.station.identifiant);
+  if (texte !== undefined) $("radio-etat").textContent = texte;
+  for (const carte of $("radio-stations").querySelectorAll(".station")) {
+    const station = radio.stations.find((s) => s.identifiant === carte.dataset.id);
+    const enCours = radio.station !== null && station === radio.station;
+    carte.classList.toggle("en-cours", enCours);
+    const type = carte.querySelector(".station-type");
+    if (enCours) type.replaceChildren(icone("i-direct"), document.createTextNode("En direct"));
+    else type.textContent = station.genre;
+    carte.querySelector(".station-icone").replaceWith(icone(enCours ? "i-stop" : "i-lecture", "station-icone"));
   }
-  $("bouton-radio").textContent = radio.station ? `Radio : ${radio.station.nom}` : "Radio";
-  $("radio-volume").textContent = `Volume ${Math.round(son().volume * 100)} %`;
+  // Case de la barre : en lecture, elle arrête la radio en un toucher.
+  const case_ = document.querySelector('.case[data-case="radio"]');
+  case_.classList.toggle("en-lecture", radio.station !== null);
+  case_.replaceChildren(
+    icone(radio.station ? "i-stop" : "i-radio"),
+    element("span", null, radio.station ? `Arrêter ${radio.station.nom}` : "Radio"),
+  );
+  $("radio-niveau").style.width = `${Math.round(son().volume * 100)}%`;
 }
 
 function lireStation(station) {
@@ -873,7 +1415,7 @@ function arreterRadio() {
   // Sans source, le navigateur coupe aussi le téléchargement du flux.
   audio.removeAttribute("src");
   audio.load();
-  afficherRadio("Arrêtée.");
+  afficherRadio("");
 }
 
 function changerVolume(ecart) {
@@ -884,11 +1426,11 @@ function changerVolume(ecart) {
   } catch (erreur) {
     // Sans stockage local, le volume revient à 50 % au prochain chargement.
   }
-  afficherRadio($("radio-etat").textContent);
+  afficherRadio();
 }
 
 son().addEventListener("playing", () => {
-  if (radio.station) afficherRadio(`En écoute : ${radio.station.nom}`);
+  if (radio.station) afficherRadio("");
   radio.reconnexions = 0;
 });
 son().addEventListener("waiting", () => {
@@ -938,14 +1480,22 @@ async function chargerStations() {
   }
   $("radio-stations").replaceChildren(
     ...radio.stations.map((station) => {
-      const bouton = element("button", "radio-station", station.nom);
-      bouton.type = "button";
-      bouton.dataset.id = station.identifiant;
-      bouton.addEventListener("click", () => lireStation(station));
-      return bouton;
+      const carte = bouton("station", null, () => {
+        if (radio.station === station) arreterRadio();
+        else lireStation(station);
+      });
+      carte.dataset.id = station.identifiant;
+      carte.append(
+        element("span", "station-nom", station.nom),
+        element("span", "station-type", station.genre),
+        icone("i-lecture", "station-icone"),
+      );
+      const li = element("li");
+      li.append(carte);
+      return li;
     }),
   );
-  afficherRadio($("radio-etat").textContent);
+  afficherRadio();
 }
 
 {
@@ -959,13 +1509,132 @@ async function chargerStations() {
   son().volume = volume;
 }
 
-$("radio-arreter").addEventListener("click", arreterRadio);
 $("radio-moins").addEventListener("click", () => changerVolume(-PAS_DE_VOLUME));
 $("radio-plus").addEventListener("click", () => changerVolume(PAS_DE_VOLUME));
-$("bouton-radio").addEventListener("click", (evenement) => {
-  evenement.stopPropagation();
-  ouvrirVue("vue-radio");
+
+// --- Courses : ajouter un article à la prochaine liste ---------------------------------
+
+// Petit clavier de secours, au cas où le clavier virtuel du Pi ne s'ouvre pas.
+// AZERTY, avec œ, â, ô et les chiffres 4 à 9 en plus (D-039) ; l'ordre des lettres ne
+// change pas.
+const TOUCHES = [
+  ["a", "z", "e", "r", "t", "y", "u", "i", "o", "p"],
+  ["q", "s", "d", "f", "g", "h", "j", "k", "l", "m"],
+  ["w", "x", "c", "v", "b", "n", "'", "-", "é", "è"],
+  ["à", "â", "ç", "ê", "ô", "ù", "œ", "æ", "ø", "å"],
+  ["1", "2", "3", "4", "5", "6", "7", "8", "9"],
+];
+
+let envoiEnCours = false;
+
+function afficherCourses(courses) {
+  const liste = $("courses-liste");
+  if (courses.articles.length === 0) {
+    const vide = courses.etat === "ok" ? "La liste est vide." : courses.message;
+    liste.replaceChildren(element("li", "vide", vide));
+    return;
+  }
+  liste.replaceChildren(
+    ...courses.articles.map((article) => {
+      const ligne = element("li");
+      ligne.append(
+        element("span", null, article.texte),
+        element("span", "discret", article.date ? article.date.slice(0, 5) : ""),
+        bouton("bouton-secondaire", "Retirer", () => envoyerCourses("retirer", { texte: article.texte, date: article.date })),
+      );
+      return ligne;
+    }),
+  );
+}
+
+async function chargerCourses() {
+  try {
+    const reponse = await fetch("/api/courses?relire=1", { cache: "no-store" });
+    if (reponse.ok) afficherCourses(await reponse.json());
+  } catch (erreur) {
+    $("courses-annonce").textContent = SERVEUR_INJOIGNABLE;
+  }
+}
+
+async function envoyerCourses(action, donnees) {
+  if (envoiEnCours) return;
+  envoiEnCours = true;
+  $("courses-ajouter").disabled = true;
+  const annonce = $("courses-annonce");
+  annonce.classList.remove("erreur");
+  annonce.textContent = action === "ajouter" ? "Ajout en cours…" : "Retrait en cours…";
+  try {
+    const reponse = await fetch(`/api/courses/${action}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(donnees),
+    });
+    if (!reponse.ok) throw new Error(`HTTP ${reponse.status}`);
+    const resultat = await reponse.json();
+    annonce.textContent = resultat.annonce || "";
+    annonce.classList.toggle("erreur", !resultat.ok);
+    afficherCourses(resultat);
+    // L'article tapé reste dans le champ si l'ajout a échoué : on peut réessayer.
+    if (action === "ajouter" && resultat.ok) $("courses-article").value = "";
+  } catch (erreur) {
+    annonce.textContent = "Serveur local injoignable : rien n'a changé. Réessaie.";
+    annonce.classList.add("erreur");
+  } finally {
+    envoiEnCours = false;
+    $("courses-ajouter").disabled = false;
+  }
+}
+
+function construireClavier() {
+  const clavier = $("clavier");
+  const champ = $("courses-article");
+  for (const rangee of TOUCHES) {
+    const ligne = element("div");
+    ligne.append(
+      ...rangee.map((lettre) =>
+        bouton(null, lettre, () => {
+          if (champ.value.length < 80) champ.value += lettre;
+        }),
+      ),
+    );
+    clavier.append(ligne);
+  }
+  const derniere = element("div");
+  derniere.append(
+    bouton("large", "Espace", () => {
+      if (champ.value && !champ.value.endsWith(" ")) champ.value += " ";
+    }),
+    bouton("moyen", "Effacer", () => {
+      champ.value = champ.value.slice(0, -1);
+    }),
+  );
+  clavier.append(derniere);
+}
+
+$("courses-formulaire").addEventListener("submit", (evenement) => {
+  evenement.preventDefault();
+  envoyerCourses("ajouter", { article: $("courses-article").value });
 });
+
+// --- Barre du bas ----------------------------------------------------------------------
+
+document.querySelector('.case[data-case="accueil"]').addEventListener("click", retourAccueil);
+
+document.querySelector('.case[data-case="courses"]').addEventListener("click", () => {
+  if (navigation.page === "courses" && !navigation.panneau) return;
+  $("courses-annonce").textContent = "";
+  $("courses-annonce").classList.remove("erreur");
+  ouvrirPage("courses");
+  chargerCourses();
+});
+
+document.querySelector('.case[data-case="radio"]').addEventListener("click", () => {
+  if (radio.station) arreterRadio(); // en lecture : la case arrête le son
+  else if (navigation.panneau === "panneau-radio") fermerPanneau();
+  else ouvrirPanneau("panneau-radio");
+});
+
+document.querySelector('.case[data-case="eteindre"]').addEventListener("click", eteindre);
 
 // --- Éteindre et rallumer l'écran ------------------------------------------------------
 
@@ -986,8 +1655,8 @@ function montrerVeille(eteint) {
 async function eteindre() {
   // D-032 : la radio s'arrête quand on éteint l'écran.
   arreterRadio();
-  // D-020 : l'écran éteint revient à l'accueil ; au rallumage, on voit l'accueil.
-  while (pileDesVues.length > 0) fermerVue();
+  // D-026 : l'écran éteint revient à l'accueil ; au rallumage, on voit l'accueil.
+  ouvrirPage("accueil");
   montrerVeille(true);
   try {
     await fetch("/api/ecran/eteindre", { method: "POST" });
@@ -1041,11 +1710,6 @@ document.addEventListener(
   true,
 );
 
-$("bouton-eteindre").addEventListener("click", (evenement) => {
-  evenement.stopPropagation();
-  eteindre();
-});
-
 async function synchroniserEcran() {
   // Au chargement de la page : reprendre l'état du serveur (éteint ou allumé).
   try {
@@ -1056,135 +1720,26 @@ async function synchroniserEcran() {
   }
 }
 
-// --- Courses : ajouter un article à la prochaine liste ---------------------------------
-
-// Petit clavier de secours, au cas où le clavier virtuel du Pi ne s'ouvre pas.
-const TOUCHES = [
-  ["a", "z", "e", "r", "t", "y", "u", "i", "o", "p"],
-  ["q", "s", "d", "f", "g", "h", "j", "k", "l", "m"],
-  ["w", "x", "c", "v", "b", "n", "'", "-", "é", "è"],
-  ["à", "ç", "ù", "ê", "æ", "ø", "å", "1", "2", "3"],
-];
-
-let envoiEnCours = false;
-
-function afficherCourses(courses) {
-  $("courses-etat").textContent = courses.message;
-  const liste = $("courses-liste");
-  if (courses.articles.length === 0) {
-    liste.replaceChildren(element("li", "vide", courses.etat === "ok" ? "La liste est vide." : ""));
-    return;
-  }
-  liste.replaceChildren(
-    ...courses.articles.map((article) => {
-      const ligne = element("li", "courses-article");
-      const retirer = element("button", "bouton-lien", "Retirer");
-      retirer.type = "button";
-      retirer.addEventListener("click", () => envoyerCourses("retirer", { texte: article.texte, date: article.date }));
-      ligne.append(
-        element("span", "courses-texte", article.texte),
-        element("span", "courses-date", article.date ? `ajouté le ${article.date}` : ""),
-        retirer,
-      );
-      return ligne;
-    }),
-  );
-}
-
-async function chargerCourses() {
-  try {
-    const reponse = await fetch("/api/courses?relire=1", { cache: "no-store" });
-    if (reponse.ok) afficherCourses(await reponse.json());
-  } catch (erreur) {
-    $("courses-etat").textContent = "Serveur local injoignable.";
-  }
-}
-
-async function envoyerCourses(action, donnees) {
-  if (envoiEnCours) return;
-  envoiEnCours = true;
-  $("courses-ajouter").disabled = true;
-  $("courses-annonce").textContent = action === "ajouter" ? "Ajout en cours…" : "Retrait en cours…";
-  try {
-    const reponse = await fetch(`/api/courses/${action}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(donnees),
-    });
-    if (!reponse.ok) throw new Error(`HTTP ${reponse.status}`);
-    const resultat = await reponse.json();
-    $("courses-annonce").textContent = resultat.annonce || "";
-    $("courses-annonce").classList.toggle("erreur", !resultat.ok);
-    afficherCourses(resultat);
-    // L'article tapé reste dans le champ si l'ajout a échoué : on peut réessayer.
-    if (action === "ajouter" && resultat.ok) $("courses-article").value = "";
-  } catch (erreur) {
-    $("courses-annonce").textContent = "Serveur local injoignable : rien n'a changé. Réessaie.";
-    $("courses-annonce").classList.add("erreur");
-  } finally {
-    envoiEnCours = false;
-    $("courses-ajouter").disabled = false;
-  }
-}
-
-function construireClavier() {
-  const clavier = $("clavier");
-  const champ = $("courses-article");
-  const touche = (texte, classe, action) => {
-    const bouton = element("button", classe, texte);
-    bouton.type = "button";
-    bouton.addEventListener("click", action);
-    return bouton;
-  };
-  for (const rangee of TOUCHES) {
-    const ligne = element("div", "clavier-rangee");
-    ligne.append(
-      ...rangee.map((lettre) =>
-        touche(lettre, "clavier-touche", () => {
-          if (champ.value.length < 80) champ.value += lettre;
-        }),
-      ),
-    );
-    clavier.append(ligne);
-  }
-  const derniere = element("div", "clavier-rangee");
-  derniere.append(
-    touche("Espace", "clavier-touche clavier-espace", () => {
-      if (champ.value && !champ.value.endsWith(" ")) champ.value += " ";
-    }),
-    touche("Effacer", "clavier-touche clavier-effacer", () => {
-      champ.value = champ.value.slice(0, -1);
-    }),
-  );
-  clavier.append(derniere);
-}
-
-$("courses-formulaire").addEventListener("submit", (evenement) => {
-  evenement.preventDefault();
-  envoyerCourses("ajouter", { article: $("courses-article").value });
-});
-
-$("bouton-courses").addEventListener("click", (evenement) => {
-  evenement.stopPropagation();
-  $("courses-annonce").textContent = "";
-  $("courses-annonce").classList.remove("erreur");
-  ouvrirVue("vue-courses");
-  chargerCourses();
-});
-
-construireClavier();
-chargerStations();
-
 // --- Démarrage -------------------------------------------------------------------------
 
 // Écran tactile : pas de menu contextuel au toucher long.
 document.addEventListener("contextmenu", (evenement) => evenement.preventDefault());
 
+ajusterEchelle();
+demarrerApparence();
+construireClavier();
+chargerStations();
+mettreAJourBarre();
 afficherHorloge();
 synchroniserEcran();
 chargerMeteo();
 chargerTransports();
 chargerRepas();
 chargerAgenda();
+// Les hauteurs du texte changent quand la police arrive.
+document.fonts.ready.then(afficherAgendaAccueil);
 // Le compte à rebours avance entre deux lectures, sans nouvel appel au serveur.
-setInterval(afficherTransports, 10 * 1000);
+setInterval(() => {
+  afficherTransports();
+  if (navigation.page === "tram") afficherSchema();
+}, 10 * 1000);
