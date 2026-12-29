@@ -1,4 +1,4 @@
-"""Outils communs aux tests : fausses réponses de Met.no et fausse horloge.
+"""Outils communs aux tests : fausses réponses de Met.no, fausse horloge et droits d'un jeton.
 
 Les prévisions sont fabriquées ici, avec la forme de Locationforecast 2.0 compact
 (observée le 14/12/2026) et des valeurs inventées.
@@ -7,7 +7,11 @@ Les prévisions sont fabriquées ici, avec la forme de Locationforecast 2.0 comp
 from __future__ import annotations
 
 import json
+import os
+import stat
+import unittest
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from ecran.reglages import ReglagesMeteo
 from ecran.reseau import Reponse
@@ -15,6 +19,20 @@ from ecran.reseau import Reponse
 REGLAGES_ESSAI = ReglagesMeteo(
     latitude=60.1234, longitude=11.5678, altitude=100, contact="essai@exemple.org"
 )
+
+
+def verifier_droits_du_jeton(test: unittest.TestCase, fichier: Path) -> None:
+    """Le fichier d'un jeton n'est lisible que par son utilisateur.
+
+    Sur le Mac et sous Linux : droits 0600. Windows ne garde de ces droits que "lecture
+    seule" : là, le fichier doit rester modifiable, pour que le jeton suivant le remplace.
+    Sous Windows, ce sont les droits du dossier, dont le fichier hérite, qui le protègent.
+    """
+    mode = stat.S_IMODE(os.stat(fichier).st_mode)
+    if os.name == "nt":
+        test.assertTrue(mode & stat.S_IWRITE, "le fichier du jeton est en lecture seule")
+    else:
+        test.assertEqual(mode, 0o600)
 
 
 def utc(texte: str) -> datetime:

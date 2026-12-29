@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
+import socket
 import urllib.parse
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -48,6 +50,11 @@ journal = logging.getLogger(__name__)
 
 class ServeurEcran(ThreadingHTTPServer):
     daemon_threads = True
+    # Python met SO_REUSEADDR sur le port (http.server). Sous Windows, cela rend le port
+    # partageable : un second programme pourrait écouter sur le même port que Tavla. On y
+    # met SO_EXCLUSIVEADDRUSE à la place (voir server_bind) : un second serveur échoue,
+    # comme sur le Mac.
+    allow_reuse_address = os.name != "nt"
     # File d'attente des connexions. La valeur de Python (5) est trop petite : au
     # chargement, la page ouvre une dizaine de connexions d'un coup, et une connexion
     # refusée apparaît comme "Serveur local injoignable" (vu le 14/12/2026).
@@ -77,6 +84,11 @@ class ServeurEcran(ThreadingHTTPServer):
         self.dossier_web = dossier_web.resolve()
         super().__init__((ADRESSE, port), Gestionnaire)
 
+    def server_bind(self) -> None:
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):  # Windows seulement
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
     @property
     def port(self) -> int:
         return self.server_address[1]
@@ -95,9 +107,14 @@ def fichier_statique(dossier_web: Path, chemin_url: str) -> Path | None:
 
     Refuse tout ce qui sort de web/ (par exemple "/../local/reglages.toml"), les dossiers
     et les types de fichiers non prévus.
+
+    Refuse aussi "\\" et ":", qu'aucun fichier de web/ n'utilise. Sous Windows, ils font un
+    autre chemin : un lecteur ("C:\\..."), un partage réseau ("\\\\machine\\...", que
+    Windows irait ouvrir avant toute vérification) ou une partie cachée d'un fichier
+    ("app.js::$DATA").
     """
     chemin = urllib.parse.unquote(chemin_url)
-    if "\x00" in chemin:
+    if "\x00" in chemin or "\\" in chemin or ":" in chemin:
         return None
     if chemin in ("", "/"):
         chemin = "/index.html"

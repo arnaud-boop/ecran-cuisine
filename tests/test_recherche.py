@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import tempfile
 import unittest
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from ecran.recherche import ADRESSES, DUREE_MAXIMUM_S, ChromeMac, Navigateur, ServiceRecherche
 
@@ -382,10 +382,12 @@ class TestRecherche(unittest.TestCase):
 
 
 class TestChromeMac(unittest.TestCase):
+    # Des chemins du Mac, écrits comme tels : ces tests tournent aussi sous Windows.
     PROGRAMME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+    PROFIL = PurePosixPath("/maison/local/navigateur")
 
     def test_commande(self):
-        commande = ChromeMac().commande(Path("/maison/local/navigateur"), ADRESSES["web"])
+        commande = ChromeMac().commande(self.PROFIL, ADRESSES["web"])
         self.assertEqual(commande[0], self.PROGRAMME)
         self.assertIn("--user-data-dir=/maison/local/navigateur", commande)
         self.assertEqual(commande[-2:], ["--new-window", "https://duckduckgo.com/"])
@@ -405,7 +407,7 @@ class TestChromeMac(unittest.TestCase):
                     "  106 /usr/bin/autre --user-data-dir=/maison/local/navigateur",
                 ])
 
-        self.assertEqual(Chrome().instances(Path("/maison/local/navigateur")), [101])
+        self.assertEqual(Chrome().instances(self.PROFIL), [101])
 
 
 if __name__ == "__main__":

@@ -28,7 +28,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable
-from pathlib import Path
+from pathlib import Path, PurePath, PurePosixPath
 
 ADRESSES = {
     "web": "https://duckduckgo.com/",
@@ -75,7 +75,10 @@ class ChromeMac(Navigateur):
 
     nom = "Google Chrome"
 
-    def __init__(self, programme: Path = Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")) -> None:
+    # Un chemin du Mac (PurePosixPath) : ses tests tournent aussi sous Windows.
+    PROGRAMME = PurePosixPath("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+
+    def __init__(self, programme: PurePath = PROGRAMME) -> None:
         self.programme = programme
 
     def commande(self, profil: Path, adresse: str) -> list[str]:

@@ -7,8 +7,6 @@ from __future__ import annotations
 
 import base64
 import json
-import os
-import stat
 import tempfile
 import unittest
 from datetime import timedelta
@@ -26,7 +24,7 @@ from ecran.courses import (
 )
 from ecran.reglages import ReglagesCourses
 from ecran.reseau import Reponse
-from tests.aide import Horloge, utc
+from tests.aide import Horloge, utc, verifier_droits_du_jeton
 
 REGLAGES = ReglagesCourses("proprietaire-essai/courses-essai", "courses.md", "", 5)
 URL = "https://api.github.com/repos/proprietaire-essai/courses-essai/contents/courses.md"
@@ -128,7 +126,11 @@ class TestFormat(unittest.TestCase):
             fichier = Path(dossier) / "local" / "github-jeton.txt"
             enregistrer_jeton(" github_pat_essai \n", fichier)
             self.assertEqual(fichier.read_text(encoding="utf-8"), "github_pat_essai\n")
-            self.assertEqual(stat.S_IMODE(os.stat(fichier).st_mode), 0o600)
+            verifier_droits_du_jeton(self, fichier)
+            # Un nouveau jeton remplace l'ancien, avec les mêmes droits.
+            enregistrer_jeton("github_pat_autre", fichier)
+            self.assertEqual(fichier.read_text(encoding="utf-8"), "github_pat_autre\n")
+            verifier_droits_du_jeton(self, fichier)
 
 
 class TestAjout(AvecJeton):

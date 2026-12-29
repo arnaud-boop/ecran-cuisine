@@ -8,8 +8,6 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
-import os
-import stat
 import tempfile
 import unittest
 import urllib.parse
@@ -26,6 +24,7 @@ from ecran.autorisation_google import (
     lire_jeton,
     preparer_autorisation,
 )
+from tests.aide import verifier_droits_du_jeton
 
 CLIENT = Client("id-essai", "secret-essai")
 
@@ -57,7 +56,11 @@ class TestFichiers(unittest.TestCase):
         fichier = self.dossier / "local" / "google-jeton.json"
         enregistrer_jeton("rafraichir-essai", PERMISSION, fichier)
         self.assertEqual(lire_jeton(fichier), "rafraichir-essai")
-        self.assertEqual(stat.S_IMODE(os.stat(fichier).st_mode), 0o600)
+        verifier_droits_du_jeton(self, fichier)
+        # Un nouveau jeton remplace l'ancien, avec les mêmes droits.
+        enregistrer_jeton("rafraichir-autre", PERMISSION, fichier)
+        self.assertEqual(lire_jeton(fichier), "rafraichir-autre")
+        verifier_droits_du_jeton(self, fichier)
 
 
 class TestAutorisation(unittest.TestCase):

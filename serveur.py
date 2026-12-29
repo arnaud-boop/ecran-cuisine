@@ -90,9 +90,11 @@ def main() -> int:
     if arguments.ouvrir:
         threading.Thread(target=ouvrir_dans_le_navigateur, args=(url,), daemon=True).start()
 
-    # Fenêtre du Terminal fermée (SIGHUP) ou arrêt demandé (SIGTERM) : même arrêt qu'avec
-    # Ctrl+C, pour que la fenêtre de recherche se ferme aussi.
-    for nom in ("SIGHUP", "SIGTERM"):
+    # Fenêtre du Terminal fermée (SIGHUP), arrêt demandé (SIGTERM) ou Ctrl+Pause sous
+    # Windows (SIGBREAK) : même arrêt qu'avec Ctrl+C, pour que la fenêtre de recherche se
+    # ferme aussi. Sous Windows, fermer la fenêtre de la console arrête Python sans ce
+    # passage.
+    for nom in ("SIGHUP", "SIGTERM", "SIGBREAK"):
         if hasattr(signal, nom):
             signal.signal(getattr(signal, nom), arret_demande)
 
