@@ -260,7 +260,12 @@ def lire_sections(corps: str) -> list[dict]:
                 blocs.append({"type": "paragraphe", "texte": segments(texte)})
             paragraphe = []
         if liste is not None:
-            blocs.append(liste)
+            # Des éléments séparés par une ligne vide restent une seule liste, comme en
+            # Markdown : les étapes gardent leur numéro (1, 2, 3...).
+            if blocs and blocs[-1]["type"] == liste["type"]:
+                blocs[-1]["elements"].extend(liste["elements"])
+            else:
+                blocs.append(liste)
             liste = None
         if tableau:
             blocs.append(
@@ -562,6 +567,7 @@ class ServiceRepas:
         semaine = [
             {
                 "jour": plat.jour,
+                "date": plat.date.isoformat() if plat.date else None,
                 "titre": plat.titre,
                 "temps": plat.temps,
                 "slug": plat.slug,

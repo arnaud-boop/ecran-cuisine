@@ -277,6 +277,55 @@ class TestResume(unittest.TestCase):
         self.assertEqual(mercredi["symbole"], "rain")
         self.assertEqual((mercredi["min"], mercredi["max"]), (0, 14))
 
+    def test_quatre_periodes_par_jour(self):
+        # Pictogramme selon la période de l'heure d'Oslo (UTC+1 en hiver).
+        symboles = ["clearsky_night", "cloudy", "rain", "snow"]
+        points = [
+            point(DEBUT_PREVISION + timedelta(hours=i), 1.0, symbole=symboles[((i + 8) % 24) // 6])
+            for i in range(30)
+        ]
+        aujourd_hui, demain = resumer(prevision(points), DEPART)["jours"]
+        # Aujourd'hui : la nuit est passée ; le matin commence au point de 8 h.
+        self.assertEqual(
+            [periode and periode["symbole"] for periode in aujourd_hui["periodes"]],
+            [None, "cloudy", "rain", "snow"],
+        )
+        self.assertEqual(demain["periodes"][0]["icone"], "/meteo/clearsky_night.svg")
+        self.assertEqual(demain["periodes"][0]["libelle"], "Ciel dégagé")
+
+    def test_debut_de_la_neige(self):
+        # Sec jusqu'à 19:00 UTC (20 h à Oslo), puis de la neige.
+        points = [
+            point(DEBUT_PREVISION + timedelta(hours=i), -2.0, "lightsnow" if i >= 12 else "cloudy", 0.3 if i >= 12 else 0.0)
+            for i in range(24)
+        ]
+        resume = resumer(prevision(points), DEPART)
+        self.assertEqual(resume["precipitation"], {"sorte": "neige", "heure": "20 h", "demain": False})
+
+    def test_pas_de_debut_s_il_pleut_deja(self):
+        self.assertIsNone(resumer(prevision_type(DEBUT_PREVISION), DEPART)["precipitation"])
+
+    def test_pas_de_debut_au_dela_de_12_heures(self):
+        points = [point(DEBUT_PREVISION + timedelta(hours=i), 5.0, "rain" if i >= 13 else "cloudy", 1.0 if i >= 13 else 0.0) for i in range(24)]
+        self.assertIsNone(resumer(prevision(points), DEPART)["precipitation"])
+
+    def test_trace_de_pluie_ignoree(self):
+        points = [point(DEBUT_PREVISION + timedelta(hours=i), 5.0, "cloudy", 0.05) for i in range(24)]
+        self.assertIsNone(resumer(prevision(points), DEPART)["precipitation"])
+
+    def test_debut_apres_minuit_et_sortes(self):
+        soir = utc("2026-12-14 20:00")
+        points = [point(soir + timedelta(hours=i), 1.0, "sleet" if i >= 3 else "cloudy", 0.4 if i >= 3 else 0.0) for i in range(12)]
+        self.assertEqual(
+            resumer(prevision(points), soir + timedelta(minutes=20))["precipitation"],
+            {"sorte": "neige fondue", "heure": "0 h", "demain": True},
+        )
+        # Sans pictogramme de pluie ni de neige : la température décide.
+        points = [point(DEBUT_PREVISION + timedelta(hours=i), -1.0, "cloudy", 0.5 if i >= 2 else 0.0) for i in range(12)]
+        self.assertEqual(resumer(prevision(points), DEPART)["precipitation"]["sorte"], "neige")
+        points = [point(DEBUT_PREVISION + timedelta(hours=i), 3.0, "cloudy", 0.5 if i >= 2 else 0.0) for i in range(12)]
+        self.assertEqual(resumer(prevision(points), DEPART)["precipitation"]["sorte"], "pluie")
+
     def test_prevision_entierement_passee(self):
         resume = resumer(prevision_type(DEBUT_PREVISION), DEPART + timedelta(days=5))
         self.assertIsNone(resume["maintenant"])

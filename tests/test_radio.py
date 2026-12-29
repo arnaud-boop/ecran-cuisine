@@ -15,6 +15,11 @@ class TestStations(unittest.TestCase):
             [station.nom for station in STATIONS], ["France Inter", "FIP", "Mon petit France Inter"]
         )
 
+    def test_chaque_station_a_un_genre(self):
+        for station in STATIONS:
+            with self.subTest(station=station.nom):
+                self.assertTrue(station.genre)
+
     def test_identifiants_uniques(self):
         identifiants = [station.identifiant for station in STATIONS]
         self.assertEqual(len(identifiants), len(set(identifiants)))
@@ -36,7 +41,7 @@ class TestStations(unittest.TestCase):
     def test_liste_pour_la_page(self):
         stations = json.loads(json.dumps(stations_pour_la_page()))["stations"]
         self.assertEqual(len(stations), 3)
-        self.assertEqual(set(stations[0]), {"identifiant", "nom", "flux", "secours"})
+        self.assertEqual(set(stations[0]), {"identifiant", "nom", "genre", "flux", "secours"})
 
 
 if __name__ == "__main__":

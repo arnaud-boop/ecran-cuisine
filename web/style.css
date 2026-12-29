@@ -1,1069 +1,1258 @@
-/* Écran de cuisine. Portrait par défaut, paysage possible (D-014).
-   Les tailles suivent le plus petit côté de l'écran (vmin) : le texte reste lisible
-   à un ou deux pas, sur le Mac comme sur l'écran de 10 pouces.
-   Apparence "clair et doux", choisie le 14/12/2026 (sous-étape 4d) :
-   fond beige, cartes blanches sans bordure avec une ombre légère, chiffres fins. */
+/* Tavla, l'écran de cuisine. Interface de la sous-étape 4j (D-036, D-038, D-039).
+   Référence : maquettes et guide de style du fil Design (design.md, section 8).
+   Toutes les tailles sont en pixels pour un écran de 1200 x 1920 en portrait
+   (1920 x 1200 en paysage, D-014). app.js met l'écran à l'échelle de la fenêtre. */
+
+/* --- Police TID UI (Ruter, licence SIL OFL 1.1, voir polices/tid-ui/) --- */
+@font-face { font-family: "TID UI"; src: url("/polices/tid-ui/TIDUI-Regular.woff2") format("woff2"); font-weight: 400; font-display: block; }
+@font-face { font-family: "TID UI"; src: url("/polices/tid-ui/TIDUI-Medium.woff2") format("woff2"); font-weight: 500; font-display: block; }
+@font-face { font-family: "TID UI"; src: url("/polices/tid-ui/TIDUI-SemiBold.woff2") format("woff2"); font-weight: 600; font-display: block; }
+@font-face { font-family: "TID UI"; src: url("/polices/tid-ui/TIDUI-Bold.woff2") format("woff2"); font-weight: 700; font-display: block; }
+/* Trémas : dans les fichiers Medium, SemiBold et Bold de TID UI 1.2.0, le tréma est dessiné
+   d'un seul bloc au lieu de deux points ("Noël" se lit "Noēl"). Le fichier Regular est
+   juste. Cette famille, placée avant "TID UI", prend les lettres à tréma dans le Regular,
+   pour toutes les graisses ; le navigateur les épaissit lui-même à partir de 600. Les
+   autres lettres et la hauteur des lignes restent celles de TID UI. */
+@font-face {
+  font-family: "TID UI trémas";
+  src: url("/polices/tid-ui/TIDUI-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-display: block;
+  unicode-range: U+00A8, U+00C4, U+00CB, U+00CF, U+00D6, U+00DC, U+00E4, U+00EB, U+00EF,
+    U+00F6, U+00FC, U+00FF, U+0178, U+01D5-01D8, U+01DE-01DF, U+022A-022B, U+0308,
+    U+1E26-1E27, U+1E2E-1E2F, U+1E84-1E85, U+1E8C-1E8D, U+1E97;
+}
+
+/* --- Couleurs : "jour" (A "Arrêt") quand le soleil est levé, "nuit" (C "Soir") quand il
+   est couché (D-038). Même police, mêmes formes : seules les couleurs changent.
+   Les couleurs sont déclarées (@property) pour que le navigateur sache les faire glisser
+   de l'une à l'autre pendant le fondu, y compris dans ce qui est redessiné pendant ce
+   temps (les départs du tram toutes les 10 secondes). --- */
+
+@property --fond { syntax: "<color>"; inherits: true; initial-value: #f6f6f9; }
+@property --surface-forte { syntax: "<color>"; inherits: true; initial-value: #ffffff; }
+@property --panneau { syntax: "<color>"; inherits: true; initial-value: #ffffff; }
+@property --trait { syntax: "<color>"; inherits: true; initial-value: #d9dae8; }
+@property --trait-fort { syntax: "<color>"; inherits: true; initial-value: #25103a; }
+@property --contour { syntax: "<color>"; inherits: true; initial-value: #8f8aa3; }
+@property --tram { syntax: "<color>"; inherits: true; initial-value: #28a2f8; }
+@property --alerte { syntax: "<color>"; inherits: true; initial-value: #ffe08a; }
+@property --barre { syntax: "<color>"; inherits: true; initial-value: #25103a; }
+@property --barre-actif { syntax: "<color>"; inherits: true; initial-value: #3c2a57; }
+@property --disque { syntax: "<color>"; inherits: true; initial-value: rgba(44, 38, 82, 0); }
+@property --voile { syntax: "<color>"; inherits: true; initial-value: rgba(37, 16, 58, 0.45); }
+@property --appui { syntax: "<color>"; inherits: true; initial-value: #e6e5ee; }
+@property --encre { syntax: "<color>"; inherits: true; initial-value: #25103a; }
+@property --encre-2 { syntax: "<color>"; inherits: true; initial-value: #574e6b; }
+@property --sur-tram { syntax: "<color>"; inherits: true; initial-value: #25103a; }
+@property --chaud { syntax: "<color>"; inherits: true; initial-value: #c41e1e; }
+@property --froid { syntax: "<color>"; inherits: true; initial-value: #0a5fb4; }
+@property --sur-alerte { syntax: "<color>"; inherits: true; initial-value: #3a2a00; }
+@property --ok { syntax: "<color>"; inherits: true; initial-value: #1d7a4b; }
+@property --barre-encre { syntax: "<color>"; inherits: true; initial-value: #ffffff; }
+@property --barre-actif-encre { syntax: "<color>"; inherits: true; initial-value: #ffffff; }
+@property --en-lecture { syntax: "<color>"; inherits: true; initial-value: #6fdcaa; }
 
 :root {
-  --fond: #ece8e1;
-  --carte: #fffdf9;
-  --bord: #ece6dc;
-  --doux: #f5eee2; /* fond des boutons et du plat du soir */
-  --titre: #a2865d; /* petits titres des blocs */
-  --texte: #23211f;
-  --discret: #77716a;
-  --froid: #2f6fc4;
-  --chaud: #c4472f;
-  --pluie: #2f6fc4;
-  --alerte: #a15c00;
-  --ombre: 0 1px 2px rgba(60, 45, 20, 0.06), 0 6px 20px rgba(60, 45, 20, 0.06);
-  --espace: clamp(8px, 1.6vmin, 24px);
-  --rayon: clamp(14px, 2.2vmin, 28px);
-  font-size: clamp(15px, 2.3vmin, 34px);
+  --rayon: 14px;
+  --duree: 0ms;
+  --retard: 0ms;
 }
 
-* {
-  box-sizing: border-box;
+html, html[data-apparence="jour"] {
+  --fond: #f6f6f9;
+  --surface-forte: #ffffff;
+  --panneau: #ffffff;
+  --trait: #d9dae8;
+  --trait-fort: #25103a;
+  --contour: #8f8aa3;
+  --tram: #28a2f8;
+  --alerte: #ffe08a;
+  --barre: #25103a;
+  --barre-actif: #3c2a57;
+  --disque: rgba(44, 38, 82, 0);
+  --voile: rgba(37, 16, 58, 0.45);
+  --appui: #e6e5ee;
+  --encre: #25103a;
+  --encre-2: #574e6b;
+  --sur-tram: #25103a;
+  --chaud: #c41e1e;
+  --froid: #0a5fb4;
+  --sur-alerte: #3a2a00;
+  --ok: #1d7a4b;
+  --barre-encre: #ffffff;
+  --barre-actif-encre: #ffffff;
+  --en-lecture: #6fdcaa;
 }
 
-html,
-body {
+html[data-apparence="nuit"] {
+  --fond: #15122b;
+  --surface-forte: #221d40;
+  --panneau: #221d40;
+  --trait: #39315f;
+  --trait-fort: #9a92bd;
+  --contour: #6b6394;
+  --tram: #28a2f8;
+  --alerte: #f9c66b;
+  --barre: #0e0b1f;
+  --barre-actif: #29234a;
+  --disque: rgba(44, 38, 82, 1);
+  --voile: rgba(5, 4, 12, 0.6);
+  --appui: #2a2450;
+  --encre: #f4f1ea;
+  --encre-2: #b8b1cf;
+  --sur-tram: #0e0b1f;
+  --chaud: #ff8274;
+  --froid: #74baff;
+  --sur-alerte: #1a1530;
+  --ok: #5fd3a0;
+  --barre-encre: #ede9f7;
+  --barre-actif-encre: #ffffff;
+  --en-lecture: #6fdcaa;
+}
+
+/* Fondu lent et lisible (D-039) : les fonds, les traits et les contours glissent de façon
+   linéaire pendant --duree (30 minutes, de 15 minutes avant à 15 minutes après le lever
+   ou le coucher) ; les textes et les icônes basculent en 1 seconde, à 55 % du fondu
+   (--retard). Le texte reste ainsi lisible pendant tout le passage. */
+html.fondu-lisible {
+  transition:
+    --fond var(--duree) linear,
+    --surface-forte var(--duree) linear,
+    --panneau var(--duree) linear,
+    --trait var(--duree) linear,
+    --trait-fort var(--duree) linear,
+    --contour var(--duree) linear,
+    --tram var(--duree) linear,
+    --alerte var(--duree) linear,
+    --barre var(--duree) linear,
+    --barre-actif var(--duree) linear,
+    --disque var(--duree) linear,
+    --voile var(--duree) linear,
+    --appui var(--duree) linear,
+    --encre 1s ease-in-out var(--retard),
+    --encre-2 1s ease-in-out var(--retard),
+    --sur-tram 1s ease-in-out var(--retard),
+    --chaud 1s ease-in-out var(--retard),
+    --froid 1s ease-in-out var(--retard),
+    --sur-alerte 1s ease-in-out var(--retard),
+    --ok 1s ease-in-out var(--retard),
+    --barre-encre 1s ease-in-out var(--retard),
+    --barre-actif-encre 1s ease-in-out var(--retard),
+    --en-lecture 1s ease-in-out var(--retard);
+}
+
+/* --- Base --- */
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+html, body {
   margin: 0;
   height: 100%;
+  overflow: hidden;
   background: var(--fond);
-  color: var(--texte);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans", "DejaVu Sans", sans-serif;
-  /* Écran tactile : pas de sélection de texte, pas de menu au toucher long, pas de zoom. */
+}
+
+body {
+  font-family: "TID UI trémas", "TID UI", sans-serif;
+  color: var(--encre);
+  -webkit-font-smoothing: antialiased;
   user-select: none;
   -webkit-user-select: none;
-  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
   touch-action: manipulation;
-  overflow: hidden;
 }
 
-img {
-  -webkit-user-drag: none;
+.symboles { display: none; }
+
+svg {
+  width: 1em;
+  height: 1em;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex: none;
 }
 
-.ecran {
-  height: 100%;
-  display: grid;
-  gap: var(--espace);
-  padding: var(--espace);
-  grid-template-columns: 1fr;
-  grid-template-rows: auto auto auto auto minmax(0, 1fr);
-  grid-template-areas:
-    "entete"
-    "meteo"
-    "transports"
-    "diner"
-    "agenda";
+svg .plein { fill: currentColor; stroke: none; }
+
+h1, h2, h3, p, ul, ol { margin: 0; padding: 0; }
+ul, ol { list-style: none; }
+
+button, input {
+  font: inherit;
+  color: inherit;
+  margin: 0;
 }
 
-/* Paysage : l'heure et la météo à gauche ; les départs, le dîner et l'agenda à droite.
-   (Avec les départs en bas à gauche, le bloc était écrasé, vu le 14/12/2026.) */
-@media (orientation: landscape) {
-  .ecran {
-    grid-template-columns: 1fr 1fr;
-    grid-template-rows: auto auto minmax(0, 1fr);
-    grid-template-areas:
-      "entete transports"
-      "meteo  diner"
-      "meteo  agenda";
-  }
-}
-
-.bloc {
-  background: var(--carte);
-  border-radius: var(--rayon);
-  box-shadow: var(--ombre);
-  padding: calc(var(--espace) * 1.3) calc(var(--espace) * 1.8);
-  min-height: 0;
-  overflow: hidden;
-}
-
-h2 {
-  margin: 0 0 0.6em;
-  font-size: 0.8rem;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--titre);
-}
-
-/* Bloc qui réagit au toucher : une flèche après le titre, un léger enfoncement. */
-.touchable {
+button {
+  background: none;
+  border: 0;
+  padding: 0;
+  text-align: inherit;
   cursor: pointer;
-  transition: transform 0.1s;
 }
 
-.touchable:active {
-  transform: scale(0.99);
+.discret { color: var(--encre-2); }
+.chaud { color: var(--chaud); }
+.froid { color: var(--froid); }
+
+/* L'écran à sa taille de référence. app.js le met à l'échelle et le centre. */
+.ecran {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1200px;
+  height: 1920px;
+  transform-origin: 0 0;
+  overflow: hidden;
+  background: var(--fond);
+  font-size: 36px;
+  line-height: 1.25;
 }
 
-.touchable h2::after {
-  content: " ›";
-  font-size: 1.3em;
-  line-height: 0;
-}
+.ecran.paysage { width: 1920px; height: 1200px; }
 
-/* En-tête : heure et date */
-
-.entete {
-  grid-area: entete;
-  display: flex;
-  align-items: baseline;
-  gap: 0.6em;
-  flex-wrap: wrap;
-  background: transparent;
-  box-shadow: none;
-  padding-bottom: 0;
-}
-
-.horloge {
-  font-size: 4.6rem;
-  font-weight: 300;
-  letter-spacing: -0.02em;
-  line-height: 1;
+/* Chiffres de même largeur seulement pour les heures et les nombres. */
+.heure, .date, .temp, .min, .ev-heure, .plat-temps, .d-heure, .d-min, .tram-marque,
+.heures, .jours, .grille, .bande-jours, .vue-sous-titre, .meteo-jour, .depart-terminus {
   font-variant-numeric: tabular-nums;
 }
 
-.date {
-  font-size: 1.6rem;
-  color: var(--discret);
-}
-
-/* Météo */
-
-.meteo {
-  grid-area: meteo;
+/* Une page : l'accueil ou une vue. Elle occupe l'écran au-dessus de la barre. */
+.page {
+  position: absolute;
+  inset: 0 0 170px 0;
+  padding: 56px 56px 44px;
   display: flex;
   flex-direction: column;
-  gap: calc(var(--espace) * 0.8);
+  gap: 28px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.page.accueil { overflow: hidden; }
+
+.sources {
+  margin-top: auto;
+  font-size: 22px;
+  color: var(--encre-2);
+  text-align: center;
+}
+
+/* Le nom de l'écran, au début des mentions de source (D-038). */
+.marque { font-weight: 700; color: var(--encre); letter-spacing: 0.02em; }
+
+/* Message technique : seulement quand une donnée est trop ancienne ou manque (D-036). */
+.message-donnee {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 28px;
+  color: var(--encre-2);
+}
+
+.message-donnee:empty { display: none; }
+.message-donnee svg { font-size: 34px; color: var(--chaud); }
+
+.vide { color: var(--encre-2); font-size: 34px; padding: 18px 0; }
+
+/* --- Boutons --- */
+
+.bouton-secondaire {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 84px;
+  padding: 0 30px;
+  border-radius: 999px;
+  border: 2px solid var(--encre);
+  font-size: 30px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.bouton-secondaire svg { font-size: 30px; }
+
+.bouton-principal {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 110px;
+  padding: 0 44px;
+  border-radius: 999px;
+  background: var(--encre);
+  color: var(--fond);
+  font-size: 38px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.bouton-principal svg { font-size: 40px; }
+.bouton-principal:disabled { opacity: 0.5; }
+
+.bouton-rond {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 110px;
+  height: 110px;
+  border-radius: 50%;
+  border: 2px solid var(--encre);
+  font-size: 44px;
+  flex: none;
+}
+
+/* Réaction immédiate à l'appui, sans survol. */
+.cible:active,
+.evenements li.touchable:active,
+.bouton-secondaire:active,
+.bouton-rond:active,
+.panneau-fermer:active,
+.station:active,
+.clavier button:active,
+.bande-jours button:active,
+.grille button:active,
+.onglets button:not(.actif):active {
+  background: var(--appui);
+}
+
+.bouton-principal:active,
+.station.en-cours:active,
+.bande-jours .choisi:active,
+.grille .aujourdhui:active { opacity: 0.85; }
+
+/* --- Barre du bas --- */
+
+.barre {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 170px;
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr 1fr;
+  background: var(--barre);
+  color: var(--barre-encre);
+  z-index: 3;
+}
+
+.case {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  font-size: 30px;
+  font-weight: 500;
+  position: relative;
+}
+
+.case span { text-align: center; line-height: 1.1; padding: 0 12px; }
+.case svg { font-size: 60px; stroke-width: 1.8; }
+.case.actif, .case:active { background: var(--barre-actif); color: var(--barre-actif-encre); }
+
+/* Radio en lecture : carré "stop" et "Arrêter FIP", en vert. */
+.case.en-lecture, .case.en-lecture:active { color: var(--en-lecture); }
+
+/* La case Éteindre est séparée des autres. */
+.case-eteindre::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 34px;
+  bottom: 34px;
+  border-left: 2px solid currentColor;
+  opacity: 0.25;
+}
+
+/* --- Accueil --- */
+
+.zone-haut {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  padding: 0 0 8px;
+}
+
+.heure {
+  font-weight: 500;
+  font-size: 230px;
+  line-height: 0.9;
+  letter-spacing: -0.03em;
+}
+
+.date {
+  margin-top: 18px;
+  font-size: 46px;
+  color: var(--encre-2);
+}
+
+.meteo-resume {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  padding-bottom: 6px;
 }
 
 .meteo-maintenant {
   display: flex;
   align-items: center;
-  gap: 0.6em;
-  min-height: 5rem;
+  gap: 8px;
 }
 
-.meteo-icone-grande {
-  width: 5.5rem;
-  height: 5.5rem;
+.meteo-maintenant img,
+.meteo-grand img {
+  width: 150px;
+  height: 150px;
+  background: var(--disque);
+  border-radius: 50%;
+  padding: 12px;
+}
+
+.meteo-maintenant .temp {
+  font-weight: 500;
+  font-size: 150px;
+  line-height: 1;
+  letter-spacing: -0.03em;
+}
+
+.meteo-jour {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  font-size: 36px;
+}
+
+.meteo-jour .pluie { color: var(--froid); font-weight: 500; }
+.meteo-resume .message-donnee { max-width: 520px; text-align: right; }
+
+/* Zones à plat, séparées par un trait de 3 px, comme un panneau d'arrêt. */
+.zone-tram,
+.zone-agenda,
+.zone-soir {
+  padding: 36px 0;
+  border-top: 3px solid var(--trait-fort);
+}
+
+.zone-soir { border-bottom: 3px solid var(--trait-fort); }
+
+.zone h2,
+.sous-titre {
+  font-size: 26px;
+  font-weight: 600;
+  color: var(--encre-2);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.zone-tram {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.tram-titre {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  margin-bottom: 4px;
+}
+
+.pastille-tram {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 18px 6px 14px;
+  border-radius: 12px;
+  background: var(--tram);
+  color: var(--sur-tram);
+  font-weight: 700;
+  font-size: 34px;
+}
+
+.pastille-tram svg { font-size: 34px; stroke-width: 2.2; }
+
+.arret { font-size: 32px; color: var(--encre-2); font-weight: 500; }
+
+.tram-sens {
+  display: grid;
+  grid-template-columns: 1fr 230px 230px;
+  align-items: baseline;
+}
+
+.dest { font-size: 44px; font-weight: 500; }
+
+.min {
+  text-align: right;
+  font-size: 56px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.min.second { color: var(--encre-2); font-weight: 400; font-size: 48px; }
+
+/* Départ sans suivi en temps réel : souligné en pointillés, comme la marque "horaire"
+   du schéma. Annulé : en rouge. */
+.min.horaire { color: var(--encre-2); font-weight: 400; text-decoration: underline dotted 3px; text-underline-offset: 10px; }
+.min.annule { color: var(--chaud); font-size: 40px; }
+
+.etat-trafic {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 6px;
+  font-size: 32px;
+  font-weight: 500;
+}
+
+.etat-trafic svg { font-size: 38px; }
+.etat-trafic.ok { color: var(--ok); }
+
+.etat-trafic.alerte {
+  align-self: flex-start;
+  padding: 10px 24px 10px 18px;
+  border-radius: var(--rayon);
+  background: var(--alerte);
+  color: var(--sur-alerte);
+}
+
+.zone-agenda {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.zone-entete {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 18px;
+}
+
+/* Les événements qui ne tiennent pas sont retirés par app.js, jamais coupés. */
+.agenda-accueil {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.evenements li {
+  display: grid;
+  grid-template-columns: 200px 1fr;
+  align-items: baseline;
+  min-height: 92px;
+  padding: 18px 0;
+  border-bottom: 2px solid var(--trait);
+  font-size: 42px;
+}
+
+.evenements li:last-child { border-bottom: none; }
+.evenements li.touchable { cursor: pointer; }
+
+.ev-heure { color: var(--encre-2); }
+.ev-titre { font-weight: 500; }
+.evenements .termine .ev-titre { color: var(--encre-2); font-weight: 400; }
+.evenements li.plus { display: block; font-size: 32px; color: var(--encre-2); min-height: 0; }
+
+.sous-titre { margin-top: 26px; margin-bottom: 4px; }
+
+.evenements.demain li { font-size: 36px; min-height: 76px; }
+.evenements.demain .ev-titre { font-weight: 400; color: var(--encre-2); }
+
+.zone-soir {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+}
+
+.soir-texte { flex: 1; min-width: 0; }
+.soir-texte h2 { margin-bottom: 6px; }
+
+.plat {
+  font-size: 54px;
+  font-weight: 600;
+  line-height: 1.1;
+}
+
+.plat-temps { font-size: 36px; color: var(--encre-2); white-space: nowrap; }
+.fleche { font-size: 56px; color: var(--encre-2); }
+
+/* Accueil en paysage (D-014) : deux colonnes au-dessus de la même barre. */
+.paysage .accueil {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: auto 1fr auto auto;
+  grid-template-areas:
+    "haut agenda"
+    "tram agenda"
+    "tram soir"
+    "sources sources";
+  column-gap: 72px;
+  row-gap: 28px;
+}
+
+.paysage .zone-haut { grid-area: haut; }
+.paysage .zone-tram { grid-area: tram; align-self: start; }
+.paysage .zone-agenda { grid-area: agenda; }
+.paysage .zone-soir { grid-area: soir; }
+.paysage .accueil .sources { grid-area: sources; }
+.paysage .heure { font-size: 180px; }
+.paysage .meteo-maintenant .temp { font-size: 120px; }
+.paysage .meteo-maintenant img { width: 124px; height: 124px; }
+
+/* --- Panneaux : ils montent du bas, au-dessus de la barre --- */
+
+.voile {
+  position: absolute;
+  inset: 0 0 170px 0;
+  background: var(--voile);
+  z-index: 1;
+}
+
+.panneau {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 170px;
+  max-height: calc(100% - 170px - 120px);
+  overflow-y: auto;
+  padding: 26px 56px 40px;
+  background: var(--panneau);
+  border-radius: 40px 40px 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 26px;
+  z-index: 2;
+}
+
+.poignee {
+  flex: none;
+  align-self: center;
+  width: 120px;
+  height: 10px;
+  border-radius: 5px;
+  background: var(--trait);
+}
+
+.panneau-titre { font-size: 52px; font-weight: 600; line-height: 1.1; }
+
+.panneau-fermer {
+  flex: none;
+  min-height: 110px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  border: 2px solid var(--encre);
+  font-size: 38px;
+  font-weight: 600;
+}
+
+.evenement-quand { font-size: 38px; color: var(--encre-2); }
+.evenement-texte { font-size: 34px; margin-top: 6px; overflow-wrap: anywhere; }
+.evenement-description { white-space: pre-line; }
+
+/* Radio */
+
+.stations { display: flex; flex-direction: column; gap: 18px; }
+
+.station {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-rows: auto auto;
+  align-items: center;
+  min-height: 160px;
+  padding: 24px 36px;
+  border-radius: var(--rayon);
+  border: 2px solid var(--contour);
+}
+
+.station-nom { font-size: 48px; font-weight: 600; }
+.station-type { font-size: 30px; color: var(--encre-2); display: flex; align-items: center; gap: 10px; }
+.station-icone { grid-row: 1 / 3; grid-column: 2; font-size: 64px; }
+
+.station.en-cours {
+  background: var(--encre);
+  border-color: var(--encre);
+  color: var(--fond);
+}
+
+.station.en-cours .station-type { color: inherit; font-weight: 600; }
+
+.radio-etat { font-size: 30px; color: var(--encre-2); }
+.radio-etat:empty { display: none; }
+
+.volume { display: flex; align-items: center; gap: 30px; }
+
+.volume-niveau {
+  flex: 1;
+  height: 16px;
+  border-radius: 8px;
+  background: var(--trait);
+  overflow: hidden;
+}
+
+.volume-niveau span { display: block; height: 100%; background: var(--encre); }
+
+/* --- Vues : en-tête commun --- */
+
+/* Retour à l'accueil en haut des vues (D-036 modifiée, "Retour à l'heure") : un bloc
+   teinté "‹ 07:42", seul sur la première ligne, en haut à gauche. Toute sa surface se
+   touche ; l'heure avance comme celle de l'accueil. Pas de titre de vue. */
+.haut-vue { flex: none; display: flex; align-items: center; }
+
+.retour-heure {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 110px;
+  padding: 0 34px 0 18px;
+  border-radius: var(--rayon);
+  background: var(--appui);
+  color: var(--encre);
+  font-size: 54px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.retour-heure svg { font-size: 56px; stroke-width: 2.4; }
+.retour-heure:active { background: var(--trait); }
+
+.vue-entete h1 {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  font-size: 72px;
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+}
+
+.vue-sous-titre { margin-top: 10px; font-size: 32px; color: var(--encre-2); }
+.vue-sur-titre { font-size: 30px; font-weight: 600; color: var(--encre-2); margin-bottom: 6px; }
+
+.section-titre {
+  margin-top: 8px;
+  font-size: 30px;
+  font-weight: 600;
+  color: var(--encre-2);
+}
+
+/* --- Vue Météo --- */
+
+.meteo-grand { display: flex; align-items: center; gap: 24px; }
+.meteo-grand img { width: 180px; height: 180px; }
+.meteo-grand .temp { font-weight: 500; font-size: 150px; line-height: 1; }
+.meteo-grand .libelle { font-size: 44px; font-weight: 500; }
+.meteo-grand .discret { font-size: 32px; }
+
+.heures {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  text-align: center;
+  padding: 20px 0;
+}
+
+.paysage .heures { grid-template-columns: repeat(12, 1fr); }
+
+.heures li { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 38px; font-weight: 600; }
+.heures .h { font-size: 28px; font-weight: 400; color: var(--encre-2); }
+.heures img { width: 84px; height: 84px; background: var(--disque); border-radius: 50%; padding: 6px; }
+.heures .mm { font-size: 24px; font-weight: 400; color: var(--froid); min-height: 30px; }
+
+.jours { width: 100%; border-collapse: collapse; font-size: 32px; }
+.jours th { font-size: 24px; font-weight: 500; color: var(--encre-2); text-align: center; padding-bottom: 8px; }
+.jours td { border-top: 2px solid var(--trait); text-align: center; height: 104px; }
+.jours td:first-child { text-align: left; font-weight: 600; }
+.jours td img { width: 72px; height: 72px; vertical-align: middle; background: var(--disque); border-radius: 50%; padding: 6px; }
+.jours td.mm { color: var(--froid); text-align: right; }
+
+/* --- Vue Tram --- */
+
+.pastille-tram.grande { font-size: 52px; padding: 8px 24px 8px 18px; border-radius: 16px; }
+.pastille-tram.grande svg { font-size: 50px; }
+
+.tram-colonnes {
+  display: grid;
+  grid-template-columns: 470px 1fr;
+  gap: 40px;
+  align-items: start;
+}
+
+.schema {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  font-size: 30px;
+}
+
+.schema:empty { display: none; }
+
+/* La ligne : un trait vertical à 110 px du bord. */
+.schema::before {
+  content: "";
+  position: absolute;
+  left: 104px;
+  top: 80px;
+  bottom: 80px;
+  width: 12px;
+  border-radius: 6px;
+  background: var(--tram);
+}
+
+.terminus {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 60px;
+  padding-left: 150px;
+  font-size: 26px;
+  font-weight: 600;
+  color: var(--encre-2);
+}
+
+.arret-ligne {
+  position: relative;
+  min-height: 40px;
+  padding-left: 150px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+}
+
+.arret-ligne::before {
+  content: "";
+  position: absolute;
+  left: 96px;
+  top: 6px;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--fond);
+  border: 6px solid var(--tram);
+}
+
+.arret-ligne.bout { font-weight: 600; }
+.arret-ligne.bout::before { border-radius: 6px; }
+
+.arret-ligne.ici { flex-direction: row; align-items: center; font-weight: 700; font-size: 38px; min-height: 48px; }
+
+.arret-ligne.ici::before {
+  left: 88px;
+  top: 2px;
+  width: 44px;
+  height: 44px;
+  background: var(--encre);
+  border-color: var(--encre);
+}
+
+.ici-marque {
+  margin-left: 16px;
+  padding: 2px 14px;
+  border-radius: 8px;
+  background: var(--encre);
+  color: var(--fond);
+  font-size: 24px;
+  font-weight: 600;
+}
+
+.depart-terminus {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 4px 14px 4px 10px;
+  border-radius: 24px;
+  border: 2px solid var(--encre);
+  font-size: 24px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.depart-terminus svg { font-size: 24px; stroke-width: 2.6; }
+
+/* 44 px entre deux arrêts : la marque d'un tram (56 px) déborde un peu, comme dans la
+   maquette, pour que le schéma laisse la mention de licence visible. */
+.entre {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 44px;
+}
+
+.tram-marque {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 56px;
+  padding: 0 16px 0 12px;
+  border-radius: 28px;
+  background: var(--encre);
+  color: var(--fond);
+  font-size: 28px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.tram-marque svg { font-size: 30px; stroke-width: 2.6; }
+
+/* Tram sans suivi en temps réel : marque en contour pointillé. */
+.tram-marque.horaire { background: var(--fond); color: var(--encre); border: 2px dashed var(--encre); }
+
+/* Partie de la ligne resserrée : "9 arrêts". */
+.ellipse { position: relative; height: 76px; display: flex; align-items: center; padding-left: 150px; font-size: 26px; color: var(--encre-2); }
+
+.ellipse::before {
+  content: "";
+  position: absolute;
+  left: 104px;
+  top: 0;
+  bottom: 0;
+  width: 12px;
+  background: repeating-linear-gradient(var(--fond) 0 12px, transparent 12px 24px);
+}
+
+.tram-droite { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.tram-droite .arret-titre { font-size: 40px; font-weight: 600; margin-top: 12px; }
+
+.message-trafic {
+  padding: 26px 30px;
+  border-radius: var(--rayon);
+  background: var(--alerte);
+  color: var(--sur-alerte);
+  font-size: 32px;
+  margin-bottom: 14px;
+  overflow-wrap: anywhere;
+}
+
+.message-titre {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-weight: 700;
+  margin-bottom: 8px;
+  font-size: 36px;
+}
+
+.sens-titre {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+  font-size: 34px;
+  font-weight: 600;
+}
+
+.departs li {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+  min-height: 80px;
+  padding: 14px 0;
+  border-bottom: 2px solid var(--trait);
+}
+
+.d-heure { font-size: 44px; font-weight: 600; }
+.d-min { font-size: 36px; color: var(--encre-2); text-align: right; }
+.d-note { grid-column: 1; font-size: 24px; color: var(--encre-2); }
+.departs .horaire .d-heure { font-weight: 400; color: var(--encre-2); }
+.departs .annule .d-heure { text-decoration: line-through; color: var(--encre-2); font-weight: 400; }
+.departs .annule .d-min { color: var(--chaud); font-weight: 600; }
+
+/* --- Vue Repas --- */
+
+.bande-jours {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 12px;
   flex: none;
 }
 
-.meteo-temperature-grande {
-  font-size: 4.2rem;
-  font-weight: 300;
+.bande-jours button {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 140px;
+  border-radius: var(--rayon);
+  border: 2px solid var(--contour);
+  font-size: 28px;
+  color: var(--encre-2);
+}
+
+.bande-jours b { font-size: 46px; color: var(--encre); font-weight: 600; }
+.bande-jours .passe { opacity: 0.45; }
+.bande-jours .choisi { background: var(--encre); border-color: var(--encre); color: var(--fond); opacity: 1; }
+.bande-jours .choisi b { color: var(--fond); }
+
+.recette-entete { display: flex; align-items: flex-end; justify-content: space-between; gap: 30px; margin-top: 8px; }
+
+.bouton-cuisiner { flex: none; }
+
+/* Fiche recette : "À savoir" en bloc jaune, ingrédients à gauche, étapes à droite,
+   "Astuce enfant" en cadre, "Timing" en déroulé sur une ligne verticale. */
+.fiche, .fiche-contenu { display: flex; flex-direction: column; gap: 28px; font-size: 32px; }
+.fiche-intro { font-size: 30px; color: var(--encre-2); }
+
+.a-savoir {
+  padding: 26px 32px;
+  border-radius: var(--rayon);
+  background: var(--alerte);
+  color: var(--sur-alerte);
+  font-size: 32px;
+}
+
+.a-savoir h2 { font-size: 30px; font-weight: 700; margin-bottom: 8px; }
+.a-savoir li { padding-left: 28px; position: relative; margin: 6px 0; }
+.a-savoir li::before { content: "•"; position: absolute; left: 4px; }
+
+.recette-colonnes {
+  display: grid;
+  grid-template-columns: 400px 1fr;
+  gap: 48px;
+  align-items: start;
+  font-size: 32px;
+}
+
+.recette-colonnes h2,
+.fiche-section h2 { font-size: 30px; font-weight: 600; color: var(--encre-2); margin-bottom: 10px; }
+.etapes h2 + ol, .etapes ol + h2 { margin-top: 0; }
+.etapes ol + h2 { margin-top: 24px; }
+
+.ingredients .groupe { font-weight: 600; margin-top: 18px; }
+.ingredients .groupe:first-of-type { margin-top: 0; }
+.ingredients li { padding: 12px 0; border-bottom: 2px solid var(--trait); }
+
+.etapes ol { counter-reset: etape; }
+
+.etapes li {
+  counter-increment: etape;
+  position: relative;
+  min-height: 66px;
+  padding: 10px 0 10px 70px;
+}
+
+/* Numéros d'étape : dans un rond, couleur du texte (le bleu clair reste au tram). */
+.etapes li::before {
+  content: counter(etape);
+  position: absolute;
+  left: 0;
+  top: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  border: 2px solid var(--encre);
+  color: var(--encre);
+  font-size: 26px;
+  font-weight: 700;
   line-height: 1;
 }
 
-.meteo-libelle {
-  font-size: 1.3rem;
-}
-
-.meteo-details {
-  color: var(--discret);
-}
-
-.meteo-heures,
-.meteo-jours {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: calc(var(--espace) * 0.5);
-}
-
-.meteo-heures {
-  grid-template-columns: repeat(6, 1fr);
-  text-align: center;
-  border-top: 1px solid var(--bord);
-  padding-top: calc(var(--espace) * 0.8);
-}
-
-.meteo-heures li {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-}
-
-.meteo-heures .heure {
-  color: var(--discret);
-}
-
-.meteo-heures img {
-  width: 2.6rem;
-  height: 2.6rem;
-}
-
-.meteo-heures .temperature {
-  font-size: 1.2rem;
-  font-weight: 600;
-}
-
-.meteo-jours {
-  border-top: 1px solid var(--bord);
-  padding-top: calc(var(--espace) * 0.8);
-}
-
-.meteo-jours li {
-  display: grid;
-  grid-template-columns: 7em 2.4rem 1fr auto;
-  align-items: center;
-  gap: 0.6em;
-}
-
-.meteo-jours img {
-  width: 2.2rem;
-  height: 2.2rem;
-}
-
-.meteo-jours .temperatures {
-  font-size: 1.15rem;
-  font-weight: 600;
-}
-
-.pluie {
-  color: var(--pluie);
-  min-height: 1.2em;
-}
-
-.froid {
-  color: var(--froid);
-}
-
-.chaud {
-  color: var(--chaud);
-}
-
-.pied {
-  margin: auto 0 0;
-  display: flex;
-  justify-content: space-between;
-  gap: 1em;
-  font-size: 0.8rem;
-  color: var(--discret);
-}
-
-.meteo[data-etat="ancienne"] .meteo-etat,
-.meteo[data-etat="indisponible"] .meteo-etat,
-.meteo[data-etat="reglage"] .meteo-etat {
-  color: var(--alerte);
-  font-weight: 600;
-}
-
-.meteo[data-etat="ancienne"] .meteo-maintenant,
-.meteo[data-etat="ancienne"] .meteo-heures,
-.meteo[data-etat="ancienne"] .meteo-jours {
-  opacity: 0.7;
-}
-
-/* Transports */
-
-.transports {
-  grid-area: transports;
-  display: flex;
-  flex-direction: column;
-  gap: calc(var(--espace) * 0.6);
-}
-
-.transports-arrets {
-  display: flex;
-  flex-direction: column;
-  gap: calc(var(--espace) * 0.8);
-  min-height: 0;
-}
-
-.sens-liste {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: calc(var(--espace) * 0.6);
-}
-
-.sens {
-  display: grid;
-  grid-template-columns: auto 1fr auto;
-  align-items: center;
-  gap: 0.6em;
-}
-
-.numero {
-  min-width: 2.4em;
-  padding: 0.15em 0.45em;
-  border-radius: 999px;
-  background: #4a4a52;
-  color: #fff;
-  font-weight: 700;
-  text-align: center;
-}
-
-.mode-tram {
-  background: #2f6fc4;
-}
-
-.mode-bus {
-  background: #c0392b;
-}
-
-.mode-metro {
-  background: #d9730d;
-}
-
-.mode-rail {
-  background: #2f4858;
-}
-
-.destination {
-  font-size: 1.2rem;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.departs {
-  display: flex;
-  gap: 0.9em;
-  justify-content: flex-end;
-}
-
-.depart {
-  min-width: 3.6em;
-  text-align: right;
-  font-size: 1.3rem;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.depart.theorique {
-  color: var(--discret);
-  font-weight: 400;
-}
-
-.depart.annule {
-  color: var(--chaud);
-}
-
-.vide,
-.legende {
-  margin: 0;
-  color: var(--discret);
-}
-
-.legende {
-  font-size: 0.8rem;
-}
-
-.transports[data-etat="ancienne"] .transports-etat,
-.transports[data-etat="indisponible"] .transports-etat,
-.transports[data-etat="reglage"] .transports-etat {
-  color: var(--alerte);
-  font-weight: 600;
-}
-
-.transports[data-etat="ancienne"] .transports-arrets {
-  opacity: 0.7;
-}
-
-/* Dîner */
-
-.diner {
-  grid-area: diner;
-  display: flex;
-  flex-direction: column;
-  gap: calc(var(--espace) * 0.6);
-}
-
-button {
-  font: inherit;
-  color: inherit;
-  cursor: pointer;
-}
-
-.diner-plat,
-.menu-plat {
-  width: 100%;
-  display: flex;
-  align-items: baseline;
-  gap: 0.8em;
-  padding: 0.5em 0.7em;
-  border: 1px solid var(--bord);
+.astuce {
+  padding: 26px 32px;
   border-radius: var(--rayon);
-  background: var(--carte);
-  text-align: left;
+  border: 2px solid var(--contour);
+  font-size: 32px;
 }
 
-.diner-plat {
-  border: none;
-  background: var(--doux);
+.astuce h2 { font-size: 30px; font-weight: 700; margin-bottom: 8px; }
+
+/* Déroulé : la même ligne que le schéma du tram. */
+.ligne-temps { position: relative; font-size: 34px; margin-top: 10px; }
+.ligne-temps::before { content: ""; position: absolute; left: 246px; top: 30px; bottom: 30px; width: 6px; border-radius: 3px; background: var(--encre-2); }
+.ligne-temps li { position: relative; display: grid; grid-template-columns: 290px 1fr; align-items: center; min-height: 78px; padding: 8px 0; }
+.ligne-temps li::before { content: ""; position: absolute; left: 237px; top: calc(50% - 12px); width: 24px; height: 24px; border-radius: 50%; background: var(--fond); border: 5px solid var(--encre); }
+.ligne-temps .t { color: var(--encre-2); font-variant-numeric: tabular-nums; font-size: 30px; }
+.ligne-temps .quoi { font-weight: 500; }
+
+/* Autres parties de la fiche (Make-ahead...), rendues telles qu'écrites. */
+.fiche-section p { margin: 8px 0; }
+.fiche-section ul li { padding: 12px 0; border-bottom: 2px solid var(--trait); }
+.fiche-section table { border-collapse: collapse; width: 100%; }
+.fiche-section th, .fiche-section td { text-align: left; padding: 10px 12px 10px 0; border-bottom: 2px solid var(--trait); vertical-align: top; }
+.fiche-section th { font-size: 26px; color: var(--encre-2); font-weight: 600; }
+
+/* Pas à pas : une étape à la fois, en très grand ; boutons en bas, près de la main. */
+.vue-cuisine { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 22px; }
+.vue-repas:has(.vue-cuisine:not([hidden])) { overflow: hidden; }
+.cuisine-entete { display: flex; align-items: center; gap: 30px; }
+.cuisine-titre { font-size: 34px; color: var(--encre-2); font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.progression { display: grid; gap: 10px; margin-top: 10px; }
+.progression i { display: block; height: 14px; border-radius: 7px; background: var(--trait); }
+.progression i.fait { background: var(--encre-2); }
+.progression i.actuel { background: var(--encre); }
+.etape-numero { margin-top: 30px; font-size: 36px; font-weight: 600; color: var(--encre-2); }
+
+/* 104 px ; app.js réduit la taille si l'étape est trop longue pour tenir. */
+.etape-texte { flex: 1; min-height: 0; overflow: hidden; font-size: 104px; font-weight: 600; line-height: 1.12; letter-spacing: -0.01em; }
+.etape-texte strong { font-weight: 700; }
+
+.etape-ensuite { display: flex; flex-direction: column; gap: 6px; font-size: 38px; padding-top: 24px; border-top: 2px solid var(--trait); }
+.etape-ensuite .discret { font-size: 28px; font-weight: 600; }
+.etape-ensuite .suite { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.cuisine-boutons { display: grid; grid-template-columns: 1fr 1fr 1.4fr; gap: 18px; }
+
+.bouton-grand {
+  display: flex; align-items: center; justify-content: center; gap: 12px;
+  height: 160px; border-radius: var(--rayon);
+  background: var(--encre); color: var(--fond);
+  font-size: 40px; font-weight: 600;
 }
 
-.diner-plat .plat-titre {
-  flex: 1;
-  font-size: 1.4rem;
-  font-weight: 500;
-}
+.bouton-grand.secondaire { background: transparent; color: var(--encre); border: 3px solid var(--encre); }
+.bouton-grand svg { font-size: 44px; }
+.bouton-grand:disabled { opacity: 0.35; }
+.bouton-grand:not(:disabled):active { opacity: 0.85; }
+.bouton-grand.secondaire:not(:disabled):active { background: var(--appui); opacity: 1; }
 
-.plat-temps {
-  color: var(--discret);
-  white-space: nowrap;
-}
+/* Panneau des ingrédients, ouvert depuis le pas à pas. */
+#panneau-ingredients .ingredients { font-size: 34px; }
 
-.bouton-lien {
-  padding: 0.4em 0.9em;
-  border: none;
-  border-radius: 999px;
-  background: var(--doux);
-  font-size: 0.9rem;
-}
+/* --- Vue Agenda --- */
 
-.diner .pied {
-  align-items: center;
-}
-
-.diner[data-etat="ancienne"] .diner-etat,
-.diner[data-etat="indisponible"] .diner-etat,
-.diner[data-etat="reglage"] .diner-etat {
-  color: var(--alerte);
-  font-weight: 600;
-}
-
-/* Vues plein écran : menu de la semaine et fiche recette */
-
-.vue {
-  position: fixed;
-  inset: 0;
-  z-index: 10;
-  overflow-y: auto;
-  touch-action: pan-y;
-  background: var(--fond);
-  padding: var(--espace) calc(var(--espace) * 1.5) calc(var(--espace) * 3);
-}
-
-.vue[hidden] {
-  display: none;
-}
-
-.vue-entete {
-  position: sticky;
-  top: calc(var(--espace) * -1);
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 1em;
-  padding: var(--espace) 0;
-  background: var(--fond);
-  border-bottom: 1px solid var(--bord);
-}
-
-.vue-entete h2 {
-  margin: 0;
-  font-size: 1.6rem;
-  font-weight: 600;
-  letter-spacing: normal;
-  text-transform: none;
-  color: var(--texte);
-}
-
-.vue-titre {
-  margin: 1.2em 0 0.5em;
-  font-size: 0.85rem;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--titre);
-}
-
-.vue .pied {
-  margin-top: 1.5em;
-}
-
-/* Détail de la météo : une ligne par heure, puis par jour */
-
-.detail-liste {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  background: var(--carte);
-  border-radius: var(--rayon);
-  box-shadow: var(--ombre);
-}
-
-.detail-liste li {
-  display: grid;
-  align-items: center;
-  gap: 0.6em;
-  padding: 0.35em 1em;
-  border-bottom: 1px solid var(--bord);
-  font-size: 1.1rem;
-}
-
-/* Heure, pictogramme, température, temps, précipitations, vent. */
-.detail-heures li {
-  grid-template-columns: 3em 2.6rem 3em 1fr 4.5em 4em;
-}
-
-/* Jour, pictogramme, minimum et maximum, temps, précipitations. */
-.detail-jours li {
-  grid-template-columns: 6.5em 2.6rem 5.5em 1fr 4.5em;
-}
-
-.detail-liste li:last-child {
-  border-bottom: none;
-}
-
-.detail-liste img {
-  width: 2.4rem;
-  height: 2.4rem;
-}
-
-.detail-temperature {
-  font-weight: 600;
-}
-
-.detail-libelle,
-.detail-vent {
-  color: var(--discret);
-}
-
-.detail-liste .pluie,
-.detail-vent {
-  text-align: right;
-}
-
-/* Détail des départs */
-
-.detail-arret {
-  margin-bottom: 1em;
-}
-
-.detail-sens {
-  display: flex;
-  align-items: center;
-  gap: 0.6em;
-  margin: 1em 0 0.5em;
-}
-
-.detail-departs {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.6em;
-}
-
-.detail-depart {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  min-width: 5.5em;
-  padding: 0.5em 0.7em;
-  border-radius: var(--rayon);
-  background: var(--carte);
-  box-shadow: var(--ombre);
-}
-
-.detail-heure-depart {
-  font-size: 1.4rem;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-
-.detail-dans {
-  color: var(--discret);
-}
-
-.detail-depart.theorique .detail-heure-depart {
-  color: var(--discret);
-  font-weight: 400;
-}
-
-.detail-depart.annule .detail-heure-depart,
-.detail-depart.annule .detail-dans {
-  color: var(--chaud);
-}
-
-.bouton-fermer {
+.onglets {
   flex: none;
-  padding: 0.5em 1.1em;
-  border: none;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  border: 2px solid var(--encre);
   border-radius: 999px;
-  background: var(--texte);
-  color: var(--carte);
-  font-size: 1.1rem;
-  font-weight: 600;
-}
-
-.fiche-temps {
-  margin: 0.3em 0 0;
-  color: var(--discret);
-}
-
-.menu-liste {
-  list-style: none;
-  margin: var(--espace) 0 0;
-  padding: 0;
-  display: grid;
-  gap: calc(var(--espace) * 0.6);
-}
-
-.menu-plat {
-  font-size: 1.2rem;
-}
-
-.menu-plat .plat-jour {
-  min-width: 4.5em;
-  font-weight: 600;
-}
-
-.menu-plat .plat-titre {
-  flex: 1;
-}
-
-.menu-liste .aujourdhui .menu-plat {
-  background: var(--carte);
-  border-color: var(--texte);
-  border-width: 2px;
-}
-
-.menu-liste .passe .menu-plat {
-  color: var(--discret);
-}
-
-.fiche-contenu {
-  max-width: 60em;
-  font-size: 1.15rem;
-  line-height: 1.45;
-}
-
-.fiche-contenu h3 {
-  margin: 1.2em 0 0.4em;
-  font-size: 1.3rem;
-}
-
-.fiche-contenu h4 {
-  margin: 1em 0 0.3em;
-  font-size: 1.15rem;
-}
-
-.fiche-contenu p,
-.fiche-contenu ul,
-.fiche-contenu ol {
-  margin: 0.5em 0;
-}
-
-.fiche-contenu li {
-  margin: 0.3em 0;
-}
-
-.fiche-contenu table {
-  border-collapse: collapse;
-  margin: 0.5em 0;
-}
-
-.fiche-contenu th,
-.fiche-contenu td {
-  padding: 0.3em 0.8em 0.3em 0;
-  border-bottom: 1px solid var(--bord);
-  text-align: left;
-  vertical-align: top;
-}
-
-/* Agenda du jour */
-
-.agenda {
-  grid-area: agenda;
-  display: flex;
-  flex-direction: column;
-}
-
-.agenda-liste {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: 0.5em;
-  min-height: 0;
   overflow: hidden;
-}
-
-.evenement {
-  display: grid;
-  grid-template-columns: 7.5em 1fr;
-  gap: 0.8em;
-  align-items: baseline;
-  font-size: 1.2rem;
-}
-
-.evenement-heure {
-  color: var(--discret);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.evenement-titre {
-  font-weight: 500;
-}
-
-.evenement {
-  cursor: pointer;
-}
-
-.evenement.termine {
-  opacity: 0.45;
-}
-
-/* Vue "À venir" et détail d'un événement */
-
-.a-venir-jour .agenda-liste {
-  padding: 0.6em 1em;
-  background: var(--carte);
-  border-radius: var(--rayon);
-  box-shadow: var(--ombre);
-}
-
-.evenement-detail {
-  max-width: 50em;
-  font-size: 1.2rem;
-  line-height: 1.45;
-}
-
-.evenement-quand {
-  margin: 1em 0;
-  font-size: 1.3rem;
+  font-size: 34px;
   font-weight: 600;
 }
 
-.evenement-detail p {
-  margin: 0.3em 0 0.8em;
-}
+.onglets button { display: flex; align-items: center; justify-content: center; height: 100px; }
+.onglets .actif { background: var(--encre); color: var(--fond); }
 
-.evenement-description {
-  white-space: pre-line;
-}
+.agenda-semaine, .agenda-mois { display: flex; flex-direction: column; gap: 22px; }
 
-/* Vue "Mois" (présentation à revoir à la 4h) */
+.mois-entete { display: flex; align-items: center; justify-content: space-between; }
+.mois-entete h1 { font-size: 60px; font-weight: 600; }
+.mois-retour { display: flex; justify-content: center; }
+.mois-retour:has(> [hidden]) { display: none; }
 
-.mois-navigation {
-  display: flex;
-  justify-content: space-between;
-  gap: 0.6em;
-  margin: var(--espace) 0;
-}
-
-.mois-navigation .bouton-lien {
-  font-size: 1.1rem;
-  padding: 0.6em 1em;
-}
-
-.mois-grille {
-  list-style: none;
-  margin: 0;
-  padding: 0;
+.grille {
   display: grid;
   grid-template-columns: repeat(7, 1fr);
-  gap: 0.3em;
+  gap: 10px;
 }
 
-.mois-entete {
-  text-align: center;
-  color: var(--discret);
-  font-size: 0.9rem;
-}
+.grille li { display: flex; align-items: center; justify-content: center; }
+.grille .nom-jour { height: 50px; font-size: 26px; color: var(--encre-2); }
 
-.mois-jour {
-  min-height: 3.4em;
-  padding: 0.3em;
-  border-radius: 0.5em;
-  background: var(--carte);
-  box-shadow: var(--ombre);
+.grille button {
+  position: relative;
+  width: 100%;
+  height: 128px;
+  border-radius: var(--rayon);
+  background: var(--surface-forte);
+  border: 2px solid var(--contour);
   display: flex;
-  flex-direction: column;
   align-items: center;
-  cursor: pointer;
+  justify-content: center;
+  font-size: 40px;
+  font-weight: 500;
 }
 
-.mois-numero {
-  font-size: 1.2rem;
-  font-weight: 600;
+/* Un point par événement, trois au plus. */
+.grille button i {
+  position: absolute;
+  bottom: 22px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--encre-2);
 }
 
-.mois-nombre {
-  font-size: 0.75rem;
-  color: var(--pluie);
-}
+.grille button i:nth-of-type(1) { left: calc(50% - 26px); }
+.grille button i:nth-of-type(2) { left: calc(50% - 6px); }
+.grille button i:nth-of-type(3) { left: calc(50% + 14px); }
+.grille button i:only-of-type { left: calc(50% - 6px); }
 
-.mois-jour.aujourdhui {
-  outline: 2px solid var(--titre);
-}
+.grille .aujourdhui { background: var(--encre); color: var(--fond); border-color: var(--encre); }
+.grille .aujourdhui i { background: var(--fond); }
+.grille .choisi { box-shadow: 0 0 0 4px var(--fond), 0 0 0 8px var(--encre); }
 
-.mois-jour.choisi {
-  background: var(--doux);
-  outline: 2px solid var(--texte);
-}
+.jour-choisi { font-size: 34px; font-weight: 600; color: var(--encre-2); margin-top: 6px; }
 
-.mois-jour-evenements {
-  margin-top: 0.4em;
-}
+/* --- Vue Courses --- */
 
-.agenda[data-etat="ancienne"] .agenda-etat,
-.agenda[data-etat="indisponible"] .agenda-etat,
-.agenda[data-etat="reglage"] .agenda-etat {
-  color: var(--alerte);
-  font-weight: 600;
-}
+.saisie { display: flex; gap: 20px; align-items: stretch; flex: none; }
 
-/* Éteindre et rallumer */
-
-.bouton-courses {
-  margin-left: auto;
-  align-self: center;
-}
-
-.bouton-radio {
-  align-self: center;
-}
-
-.bouton-eteindre {
-  align-self: center;
-}
-
-.veille {
-  position: fixed;
-  inset: 0;
-  z-index: 100;
-  background: #000;
-  cursor: none;
-  touch-action: none;
-}
-
-.veille[hidden] {
-  display: none;
-}
-
-/* Courses (présentation à revoir à la 4h) */
-
-.courses-saisie {
-  display: flex;
-  gap: 0.6em;
-  margin-top: var(--espace);
-}
-
-.courses-saisie input {
+.champ {
   flex: 1;
   min-width: 0;
-  padding: 0.5em 0.7em;
-  font: inherit;
-  font-size: 1.3rem;
-  border: 1px solid var(--bord);
-  border-radius: 0.5em;
-  background: var(--carte);
+  min-height: 110px;
+  padding: 0 30px;
+  border-radius: var(--rayon);
+  border: 3px solid var(--encre);
+  background: var(--surface-forte);
+  font-size: 44px;
+  outline: none;
   user-select: text;
   -webkit-user-select: text;
 }
 
-.bouton-ajouter {
-  padding: 0.5em 1.2em;
-  border: none;
-  border-radius: 999px;
-  background: var(--texte);
-  color: var(--carte);
-  font-size: 1.2rem;
-  font-weight: 600;
-}
+.champ::placeholder { color: var(--encre-2); opacity: 0.7; }
 
-.bouton-ajouter:disabled {
-  opacity: 0.5;
-}
+.courses-annonce { font-size: 30px; color: var(--encre-2); }
+.courses-annonce:empty { display: none; }
+.courses-annonce.erreur { color: var(--chaud); }
 
-.courses-annonce {
-  min-height: 1.4em;
-  margin: 0.5em 0;
-  font-size: 1.1rem;
-}
+.clavier { display: flex; flex-direction: column; gap: 12px; flex: none; }
+.clavier div { display: flex; gap: 12px; }
 
-.courses-annonce.erreur {
-  color: var(--alerte);
-  font-weight: 600;
-}
-
-.clavier {
-  display: grid;
-  gap: 0.35em;
-  margin: var(--espace) 0;
-}
-
-.clavier-rangee {
-  display: flex;
-  gap: 0.35em;
-}
-
-.clavier-touche {
+.clavier button {
   flex: 1;
-  min-height: 2.6em;
-  border: none;
-  border-radius: 0.5em;
-  background: var(--carte);
-  box-shadow: var(--ombre);
-  font-size: 1.2rem;
+  height: 104px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--rayon);
+  background: var(--surface-forte);
+  border: 2px solid var(--contour);
+  font-size: 40px;
+  font-weight: 400;
 }
 
-.clavier-espace {
-  flex: 6;
-}
+.clavier button.large { flex: 6; font-size: 32px; }
+.clavier button.moyen { flex: 3; font-size: 32px; }
 
-.clavier-effacer {
-  flex: 3;
-}
-
-.courses-liste {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: 0.4em;
-}
-
-.courses-article {
+.articles li {
   display: grid;
   grid-template-columns: 1fr auto auto;
   align-items: center;
-  gap: 0.8em;
-  font-size: 1.2rem;
+  gap: 28px;
+  min-height: 110px;
+  border-bottom: 2px solid var(--trait);
+  font-size: 42px;
 }
 
-.courses-date {
-  color: var(--discret);
-  font-size: 0.9rem;
-}
+.articles .discret { font-size: 28px; }
+.articles li.vide { display: block; min-height: 0; border: none; font-size: 34px; }
 
-/* Radio (présentation à revoir à la 4j) */
+/* --- Écran éteint --- */
 
-.radio-stations {
-  display: grid;
-  gap: 0.6em;
-  margin-top: var(--espace);
-}
-
-.radio-station {
-  padding: 0.8em 1em;
-  border: none;
-  border-radius: var(--rayon);
-  background: var(--carte);
-  box-shadow: var(--ombre);
-  font-size: 1.4rem;
-  text-align: left;
-}
-
-.radio-station.en-ecoute {
-  outline: 3px solid var(--texte);
-  font-weight: 600;
-}
-
-.radio-etat {
-  margin: 1em 0;
-  font-size: 1.2rem;
-}
-
-.radio-commandes {
-  display: flex;
-  align-items: center;
-  gap: 0.8em;
-  flex-wrap: wrap;
-}
-
-.radio-commandes .bouton-lien {
-  font-size: 1.1rem;
-  padding: 0.6em 1em;
-}
-
-.radio-volume {
-  min-width: 7em;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-}
-
-/* Tram : état du trafic, messages, schéma de la ligne (présentation à revoir à la 4j) */
-
-.transports-trafic {
-  margin: 0;
-  color: var(--discret);
-}
-
-.transports-trafic.perturbe {
-  color: var(--alerte);
-  font-weight: 600;
-}
-
-.trafic-normal {
-  margin: 1em 0 0;
-  font-size: 1.1rem;
-}
-
-.message-trafic {
-  margin: 1em 0;
-  padding: 0.6em 1em;
-  border-left: 4px solid var(--alerte);
-  background: var(--carte);
-}
-
-.message-trafic h3 {
-  margin: 0 0 0.3em;
-  font-size: 1.15rem;
-  color: var(--alerte);
-}
-
-.message-trafic p {
-  margin: 0;
-  white-space: pre-line;
-}
-
-.schema-arrets {
-  list-style: none;
-  margin: 0.5em 0 0;
-  padding: 0 0 0 1.2em;
-  border-left: 4px solid var(--mode-tram, #2f6fc4);
-}
-
-.schema-arret {
-  padding: 0.15em 0;
-  color: var(--discret);
-}
-
-.schema-arret.ici {
-  color: var(--texte);
-  font-weight: 700;
-}
-
-.schema-tram {
-  margin: 0.2em 0 0.2em -0.6em;
-  padding: 0.2em 0.6em;
-  border-radius: 0.4em;
-  background: #2f6fc4;
-  color: #fff;
-  font-weight: 600;
-  width: fit-content;
-}
-
-.schema-attente {
-  margin: 0.2em 0 0.2em -0.6em;
-  padding: 0.2em 0.6em;
-  border: 2px dashed #2f6fc4;
-  border-radius: 0.4em;
-  color: #2f6fc4;
-  font-weight: 600;
-  width: fit-content;
-}
-
-.mention-nlod {
-  margin-top: 1.5em;
-  font-size: 0.8rem;
-  color: var(--discret);
+.veille {
+  position: fixed;
+  inset: 0;
+  background: #000;
+  z-index: 10;
+  cursor: none;
 }

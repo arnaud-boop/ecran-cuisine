@@ -1,192 +1,201 @@
 <!doctype html>
-<html lang="fr">
+<html lang="fr" data-apparence="jour">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-  <title>Écran de cuisine</title>
+  <title>Tavla</title>
   <link rel="stylesheet" href="/style.css">
   <script src="/app.js" defer></script>
 </head>
 <body>
-  <main class="ecran">
-    <header class="bloc entete">
-      <div class="horloge" id="horloge">--:--</div>
-      <div class="date" id="date"></div>
-      <button type="button" class="bouton-lien bouton-courses" id="bouton-courses">Ajouter aux courses</button>
-      <button type="button" class="bouton-lien bouton-radio" id="bouton-radio">Radio</button>
-      <button type="button" class="bouton-lien bouton-eteindre" id="bouton-eteindre">Éteindre l'écran</button>
+
+<!-- Icônes de l'écran, dessinées par le fil Design (design/maquettes/ecrans.html). -->
+<svg class="symboles" aria-hidden="true">
+  <symbol id="i-accueil" viewBox="0 0 24 24"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v10h4.5v-6h4v6h4.5V10"/></symbol>
+  <symbol id="i-courses" viewBox="0 0 24 24"><path d="M5 8.5h14l-1.3 11.5H6.3L5 8.5z"/><path d="M9 8.5V7a3 3 0 0 1 6 0v1.5"/></symbol>
+  <symbol id="i-radio" viewBox="0 0 24 24"><rect x="3.5" y="9" width="17" height="11" rx="2"/><path d="M7 9 17 4"/><circle cx="9" cy="14.5" r="2.5"/><path d="M14.5 13h3M14.5 16h3"/></symbol>
+  <symbol id="i-eteindre" viewBox="0 0 24 24"><path d="M12 3.5v8"/><path d="M7.2 6.6a7.5 7.5 0 1 0 9.6 0"/></symbol>
+  <symbol id="i-suite" viewBox="0 0 24 24"><path d="m9 5.5 6.5 6.5L9 18.5"/></symbol>
+  <symbol id="i-retour" viewBox="0 0 24 24"><path d="M15 5.5 8.5 12l6.5 6.5"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="1.5" class="plein" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-lecture" viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z" class="plein" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-moins" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+  <symbol id="i-alerte" viewBox="0 0 24 24"><path d="M12 3.5 2.5 20h19L12 3.5z"/><path d="M12 10v4.5"/><path d="M12 17.3v.2"/></symbol>
+  <symbol id="i-ok" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="m8 12.2 2.8 2.8L16.2 9.5"/></symbol>
+  <symbol id="i-tram" viewBox="0 0 24 24"><path d="M10 2.5h4M12 2.5v3"/><rect x="5.5" y="5.5" width="13" height="13" rx="3"/><path d="M5.5 11.5h13"/><path d="M9 15.2h.1M15 15.2h.1"/><path d="m8.5 18.5-1.5 3M15.5 18.5l1.5 3"/></symbol>
+  <symbol id="i-haut" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+  <symbol id="i-bas" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></symbol>
+  <symbol id="i-direct" viewBox="0 0 24 24"><path d="M6 17V11M10 17V7M14 17v-8M18 17v-5"/></symbol>
+</svg>
+
+<!-- L'écran : 1200 x 1920 en portrait (1920 x 1200 en paysage), mis à l'échelle de la
+     fenêtre. Accueil, une vue à la fois, un panneau au plus, la barre du bas (D-036).
+     En haut à gauche de chaque vue, "‹ HH:MM" ramène à l'accueil (D-036 modifiée,
+     "Retour à l'heure"). -->
+<div class="ecran" id="ecran">
+
+  <!-- ============================== Accueil ============================== -->
+  <section class="page accueil" id="page-accueil" data-page="accueil">
+    <header class="zone zone-haut cible" id="zone-meteo" aria-label="Heure et météo">
+      <div class="horloge">
+        <div class="heure" id="heure">--:--</div>
+        <div class="date" id="date"></div>
+      </div>
+      <div class="meteo-resume" id="meteo-resume"></div>
     </header>
 
-    <section class="bloc meteo touchable" id="meteo" data-etat="attente" aria-label="Météo">
-      <h2>Météo</h2>
-      <div class="meteo-maintenant" id="meteo-maintenant"></div>
-      <ol class="meteo-heures" id="meteo-heures"></ol>
-      <ol class="meteo-jours" id="meteo-jours"></ol>
-      <p class="pied">
-        <span class="meteo-etat" id="meteo-etat">Chargement de la météo…</span>
-        <span class="credit">Data from MET Norway</span>
-      </p>
+    <section class="zone zone-tram cible" id="zone-tram" aria-label="Tram"></section>
+
+    <section class="zone zone-agenda" id="zone-agenda" aria-label="Agenda">
+      <div class="zone-entete">
+        <h2>Aujourd'hui</h2>
+        <button type="button" class="bouton-secondaire" id="voir-semaine">Voir la semaine<svg><use href="#i-suite"/></svg></button>
+      </div>
+      <div class="agenda-accueil" id="agenda-accueil"></div>
     </section>
 
-    <section class="bloc transports touchable" id="transports" data-etat="attente" aria-label="Transports">
-      <div class="transports-arrets" id="transports-arrets"></div>
-      <p class="transports-trafic" id="transports-trafic"></p>
-      <p class="pied">
-        <span class="transports-etat" id="transports-etat">Chargement des départs…</span>
-        <span class="credit">Données : Entur (NLOD)</span>
-      </p>
-    </section>
+    <section class="zone zone-soir cible" id="zone-soir" aria-label="Ce soir"></section>
 
-    <section class="bloc diner" id="diner" data-etat="attente" aria-label="Dîner">
-      <h2>Ce soir</h2>
-      <div class="diner-contenu" id="diner-contenu"></div>
-      <p class="pied">
-        <span class="diner-etat" id="diner-etat">Chargement du menu…</span>
-        <button type="button" class="bouton-lien" id="bouton-menu">Menu de la semaine</button>
-      </p>
-    </section>
+    <p class="sources" id="sources-accueil"><span class="marque">Tavla</span> · Météo : MET Norway · Départs : Entur (NLOD)</p>
+  </section>
 
-    <section class="bloc agenda touchable" id="agenda" data-etat="attente" aria-label="Agenda">
-      <h2>Aujourd'hui</h2>
-      <ul class="agenda-liste" id="agenda-liste"></ul>
-      <p class="pied">
-        <span class="agenda-etat" id="agenda-etat">Chargement de l'agenda…</span>
-      </p>
-    </section>
-  </main>
+  <!-- ============================== Vue Météo ============================== -->
+  <section class="page vue vue-meteo" id="page-meteo" data-page="meteo" hidden>
+    <div class="haut-vue"><button type="button" class="retour-heure" data-accueil aria-label="Retour à l'accueil"><svg><use href="#i-retour"/></svg><span class="heure-retour">--:--</span></button></div>
+    <p class="message-donnee" id="meteo-message"></p>
+    <div class="meteo-grand" id="meteo-grand"></div>
+    <h2 class="section-titre">Prochaines heures</h2>
+    <ol class="heures" id="meteo-heures"></ol>
+    <h2 class="section-titre">7 jours</h2>
+    <table class="jours" id="meteo-jours"></table>
+    <p class="sources">Data from MET Norway</p>
+  </section>
 
-  <!-- Vues plein écran : détails au toucher, menu de la semaine et fiche recette. -->
-  <div class="vue" id="vue-meteo" hidden>
+  <!-- ============================== Vue Tram ============================== -->
+  <section class="page vue vue-tram" id="page-tram" data-page="tram" hidden>
+    <div class="haut-vue"><button type="button" class="retour-heure" data-accueil aria-label="Retour à l'accueil"><svg><use href="#i-retour"/></svg><span class="heure-retour">--:--</span></button></div>
     <header class="vue-entete">
-      <h2>Météo</h2>
-      <button type="button" class="bouton-fermer" data-fermer>Fermer</button>
+      <h1 id="tram-titre"></h1>
+      <p class="message-donnee" id="tram-message"></p>
     </header>
-    <h3 class="vue-titre">Prochaines 24 heures</h3>
-    <ol class="detail-liste detail-heures" id="detail-heures"></ol>
-    <h3 class="vue-titre">Prochains jours</h3>
-    <ol class="detail-liste detail-jours" id="detail-jours"></ol>
-    <p class="pied">
-      <span id="detail-meteo-etat"></span>
-      <span class="credit">Data from MET Norway</span>
-    </p>
-  </div>
-
-  <div class="vue" id="vue-radio" hidden>
-    <header class="vue-entete">
-      <h2>Radio</h2>
-      <button type="button" class="bouton-fermer" data-fermer>Fermer</button>
-    </header>
-    <div class="radio-stations" id="radio-stations"></div>
-    <p class="radio-etat" id="radio-etat" role="status">Arrêtée.</p>
-    <div class="radio-commandes">
-      <button type="button" class="bouton-lien" id="radio-arreter">Arrêter</button>
-      <button type="button" class="bouton-lien" id="radio-moins" aria-label="Moins fort">Moins fort</button>
-      <span class="radio-volume" id="radio-volume">Volume 50 %</span>
-      <button type="button" class="bouton-lien" id="radio-plus" aria-label="Plus fort">Plus fort</button>
+    <div class="tram-colonnes">
+      <ol class="schema" id="tram-schema"></ol>
+      <div class="tram-droite" id="tram-droite"></div>
     </div>
-    <p class="pied"><span>En direct, Radio France.</span></p>
-  </div>
+    <p class="sources">Inneholder data under Norsk lisens for offentlige data (NLOD) tilgjengeliggjort av Entur AS. Licence : data.norge.no/nlod/en/2.0. Données réorganisées pour cet écran.</p>
+  </section>
 
-  <div class="vue" id="vue-courses" hidden>
-    <header class="vue-entete">
-      <h2>Ajouter aux courses</h2>
-      <button type="button" class="bouton-fermer" data-fermer>Fermer</button>
-    </header>
-    <form class="courses-saisie" id="courses-formulaire" autocomplete="off">
-      <input type="text" id="courses-article" maxlength="80" placeholder="Article à acheter" aria-label="Article à acheter">
-      <button type="submit" class="bouton-ajouter" id="courses-ajouter">Ajouter</button>
+  <!-- ============================== Vue Agenda ============================== -->
+  <section class="page vue vue-agenda" id="page-agenda" data-page="agenda" hidden>
+    <div class="haut-vue"><button type="button" class="retour-heure" data-accueil aria-label="Retour à l'accueil"><svg><use href="#i-retour"/></svg><span class="heure-retour">--:--</span></button></div>
+    <div class="onglets" role="tablist">
+      <button type="button" role="tab" id="onglet-semaine" class="actif">7 jours</button>
+      <button type="button" role="tab" id="onglet-mois">Mois</button>
+    </div>
+    <div class="agenda-semaine" id="agenda-semaine"></div>
+    <div class="agenda-mois" id="agenda-mois" hidden>
+      <header class="mois-entete">
+        <button type="button" class="bouton-rond" id="mois-precedent" aria-label="Mois précédent"><svg><use href="#i-retour"/></svg></button>
+        <h1 id="mois-titre"></h1>
+        <button type="button" class="bouton-rond" id="mois-suivant" aria-label="Mois suivant"><svg><use href="#i-suite"/></svg></button>
+      </header>
+      <p class="mois-retour"><button type="button" class="bouton-secondaire" id="mois-aujourdhui" hidden>Revenir à aujourd'hui</button></p>
+      <ol class="grille" id="mois-grille"></ol>
+      <h2 class="jour-choisi" id="mois-jour-titre"></h2>
+      <ul class="evenements" id="mois-jour-evenements"></ul>
+      <p class="message-donnee" id="mois-etat"></p>
+    </div>
+  </section>
+
+  <!-- ============================== Vue Repas ============================== -->
+  <section class="page vue vue-repas" id="page-repas" data-page="repas" hidden>
+    <div class="haut-vue" id="repas-haut"><button type="button" class="retour-heure" data-accueil aria-label="Retour à l'accueil"><svg><use href="#i-retour"/></svg><span class="heure-retour">--:--</span></button></div>
+    <ol class="bande-jours" id="repas-jours"></ol>
+    <div class="fiche" id="repas-fiche"></div>
+
+    <!-- Pas à pas : une étape à la fois, en très grand ; boutons en bas, près de la main. -->
+    <div class="vue-cuisine" id="repas-cuisine" hidden>
+      <header class="cuisine-entete">
+        <button type="button" class="bouton-secondaire" id="cuisine-fiche"><svg><use href="#i-retour"/></svg>Fiche</button>
+        <p class="cuisine-titre" id="cuisine-titre"></p>
+      </header>
+      <div class="progression" id="cuisine-progression"></div>
+      <p class="etape-numero" id="cuisine-numero"></p>
+      <div class="etape-texte" id="cuisine-texte"></div>
+      <div class="etape-ensuite" id="cuisine-ensuite"></div>
+      <div class="cuisine-boutons">
+        <button type="button" class="bouton-grand secondaire" id="cuisine-precedente"><svg><use href="#i-retour"/></svg>Précédente</button>
+        <button type="button" class="bouton-grand secondaire" id="cuisine-ingredients">Ingrédients</button>
+        <button type="button" class="bouton-grand" id="cuisine-suivante"><span>Suivante</span><svg><use href="#i-suite"/></svg></button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================== Vue Courses ============================== -->
+  <section class="page vue vue-courses" id="page-courses" data-page="courses" hidden>
+    <div class="haut-vue"><button type="button" class="retour-heure" data-accueil aria-label="Retour à l'accueil"><svg><use href="#i-retour"/></svg><span class="heure-retour">--:--</span></button></div>
+    <form class="saisie" id="courses-formulaire" autocomplete="off">
+      <input type="text" class="champ" id="courses-article" maxlength="80" placeholder="Article à acheter" aria-label="Article à acheter">
+      <button type="submit" class="bouton-principal" id="courses-ajouter"><svg><use href="#i-plus"/></svg>Ajouter</button>
     </form>
     <p class="courses-annonce" id="courses-annonce" role="status"></p>
     <div class="clavier" id="clavier" aria-label="Clavier"></div>
-    <h3 class="vue-titre">Déjà dans la liste</h3>
-    <ul class="courses-liste" id="courses-liste"></ul>
-    <p class="pied"><span id="courses-etat"></span></p>
-  </div>
+    <h2 class="section-titre">Déjà dans la liste</h2>
+    <ul class="articles" id="courses-liste"></ul>
+  </section>
 
-  <div class="vue" id="vue-a-venir" hidden>
-    <header class="vue-entete">
-      <h2>Les 7 prochains jours</h2>
-      <button type="button" class="bouton-fermer" data-fermer>Fermer</button>
-    </header>
-    <p><button type="button" class="bouton-lien" id="bouton-mois">Voir le mois</button></p>
-    <div id="a-venir-jours"></div>
-    <p class="pied"><span id="a-venir-etat"></span></p>
-  </div>
+  <!-- ============================== Panneaux ============================== -->
+  <div class="voile" id="voile" hidden></div>
 
-  <div class="vue" id="vue-mois" hidden>
-    <header class="vue-entete">
-      <h2 id="mois-titre">Mois</h2>
-      <button type="button" class="bouton-fermer" data-fermer>Fermer</button>
-    </header>
-    <nav class="mois-navigation">
-      <button type="button" class="bouton-lien" id="mois-precedent">‹ Mois précédent</button>
-      <button type="button" class="bouton-lien" id="mois-aujourdhui">Aujourd'hui</button>
-      <button type="button" class="bouton-lien" id="mois-suivant">Mois suivant ›</button>
-    </nav>
-    <ol class="mois-grille" id="mois-grille"></ol>
-    <h3 class="vue-titre" id="mois-jour-titre"></h3>
-    <ul class="agenda-liste mois-jour-evenements" id="mois-jour-evenements"></ul>
-    <p class="pied"><span id="mois-etat"></span></p>
-  </div>
-
-  <div class="vue" id="vue-evenement" hidden>
-    <header class="vue-entete">
-      <h2 id="evenement-titre"></h2>
-      <button type="button" class="bouton-fermer" data-fermer>Fermer</button>
-    </header>
-    <div class="evenement-detail">
-      <p class="evenement-quand" id="evenement-quand"></p>
-      <div id="evenement-lieu-zone">
-        <h3 class="vue-titre">Lieu</h3>
-        <p id="evenement-lieu"></p>
-      </div>
-      <div id="evenement-description-zone">
-        <h3 class="vue-titre">Description</h3>
-        <p class="evenement-description" id="evenement-description"></p>
-      </div>
+  <div class="panneau" id="panneau-radio" hidden>
+    <div class="poignee"></div>
+    <h2 class="panneau-titre">Radio</h2>
+    <ul class="stations" id="radio-stations"></ul>
+    <p class="radio-etat" id="radio-etat"></p>
+    <div class="volume">
+      <button type="button" class="bouton-rond" id="radio-moins" aria-label="Moins fort"><svg><use href="#i-moins"/></svg></button>
+      <div class="volume-niveau"><span id="radio-niveau"></span></div>
+      <button type="button" class="bouton-rond" id="radio-plus" aria-label="Plus fort"><svg><use href="#i-plus"/></svg></button>
     </div>
+    <button type="button" class="panneau-fermer" data-fermer-panneau>Fermer</button>
   </div>
 
-  <div class="vue" id="vue-transports" hidden>
-    <header class="vue-entete">
-      <h2>Tram</h2>
-      <button type="button" class="bouton-fermer" data-fermer>Fermer</button>
-    </header>
-    <div id="detail-messages"></div>
-    <div id="detail-transports"></div>
-    <div id="detail-schema"></div>
-    <p class="mention-nlod">Inneholder data under Norsk lisens for offentlige data (NLOD)
-      tilgjengeliggjort av Entur AS. Licence : data.norge.no/nlod/en/2.0. Données
-      réorganisées pour cet écran.</p>
-    <p class="pied">
-      <span id="detail-transports-etat"></span>
-      <span class="credit">Données : Entur (NLOD)</span>
-    </p>
+  <div class="panneau" id="panneau-evenement" hidden>
+    <div class="poignee"></div>
+    <h2 class="panneau-titre" id="evenement-titre"></h2>
+    <p class="evenement-quand" id="evenement-quand"></p>
+    <div id="evenement-lieu-zone">
+      <h3 class="section-titre">Lieu</h3>
+      <p class="evenement-texte" id="evenement-lieu"></p>
+    </div>
+    <div id="evenement-description-zone">
+      <h3 class="section-titre">Description</h3>
+      <p class="evenement-texte evenement-description" id="evenement-description"></p>
+    </div>
+    <button type="button" class="panneau-fermer" data-fermer-panneau>Fermer</button>
   </div>
 
-  <div class="vue" id="vue-menu" hidden>
-    <header class="vue-entete">
-      <h2 id="menu-titre">Menu de la semaine</h2>
-      <button type="button" class="bouton-fermer" data-fermer>Fermer</button>
-    </header>
-    <ol class="menu-liste" id="menu-liste"></ol>
+  <div class="panneau" id="panneau-ingredients" hidden>
+    <div class="poignee"></div>
+    <h2 class="panneau-titre">Ingrédients</h2>
+    <div class="ingredients" id="ingredients-contenu"></div>
+    <button type="button" class="panneau-fermer" data-fermer-panneau>Fermer</button>
   </div>
 
-  <div class="vue" id="vue-fiche" hidden>
-    <header class="vue-entete">
-      <div>
-        <h2 id="fiche-titre"></h2>
-        <p class="fiche-temps" id="fiche-temps"></p>
-      </div>
-      <button type="button" class="bouton-fermer" data-fermer>Fermer</button>
-    </header>
-    <div class="fiche-contenu" id="fiche-contenu"></div>
-  </div>
+  <!-- ============================== Barre du bas ============================== -->
+  <nav class="barre" aria-label="Barre du bas">
+    <button type="button" class="case" data-case="accueil"><svg><use href="#i-accueil"/></svg><span>Accueil</span></button>
+    <button type="button" class="case" data-case="courses"><svg><use href="#i-courses"/></svg><span>Courses</span></button>
+    <button type="button" class="case" data-case="radio"><svg><use href="#i-radio"/></svg><span>Radio</span></button>
+    <button type="button" class="case case-eteindre" data-case="eteindre"><svg><use href="#i-eteindre"/></svg><span>Éteindre</span></button>
+  </nav>
+</div>
 
-  <!-- Le son de la radio. Hors des vues : il continue quand la page revient à l'accueil. -->
-  <audio id="radio-son" preload="none"></audio>
+<!-- Le son de la radio : hors de l'écran, il continue quand la page revient à l'accueil. -->
+<audio id="radio-son" preload="none"></audio>
 
-  <!-- Écran éteint : tout est noir. Un toucher rallume, sans agir sur ce qui est dessous. -->
-  <div class="veille" id="veille" hidden></div>
+<!-- Écran éteint : tout est noir. Un toucher rallume, sans agir sur ce qui est dessous. -->
+<div class="veille" id="veille" hidden></div>
 </body>
 </html>

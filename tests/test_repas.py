@@ -213,6 +213,12 @@ class TestFiche(unittest.TestCase):
         self.assertEqual(bloc["type"], "etapes")
         self.assertEqual(len(bloc["elements"]), 2)
 
+    def test_etapes_separees_par_une_ligne_vide(self):
+        fiche = lire_recette("## Étapes\n\n1. Couper.\n\n2. Cuire.\n\n3. Servir.\n\nBon appétit.\n\n1. Ranger.\n")
+        blocs = fiche["sections"][0]["blocs"]
+        self.assertEqual([b["type"] for b in blocs], ["etapes", "paragraphe", "etapes"])
+        self.assertEqual(len(blocs[0]["elements"]), 3)
+
     def test_tableau(self):
         bloc = self.sections["Timing"]["blocs"][0]
         self.assertEqual(bloc["type"], "tableau")
@@ -250,6 +256,8 @@ class TestService(unittest.TestCase):
         self.assertTrue(etat["ce_soir"]["fiche"])
         self.assertEqual([p["passe"] for p in etat["semaine"]], [True, True, False, False])
         self.assertFalse(etat["semaine"][1]["fiche"])  # "Restes" n'a pas de fiche
+        # La date de chaque plat sert à la bande des 7 jours de la vue Repas.
+        self.assertEqual(etat["ce_soir"]["date"], "2026-12-14")
         self.assertEqual(repas.recette("gratin-essai")["titre"], "Gratin d'essai")
         self.assertIsNone(repas.recette("inconnue"))
 
