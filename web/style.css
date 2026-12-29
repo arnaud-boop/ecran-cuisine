@@ -316,6 +316,7 @@ button {
 .bouton-rond:active,
 .panneau-fermer:active,
 .station:active,
+.choix:not(.en-cours):not(:disabled):active,
 .clavier button:active,
 .bande-jours button:active,
 .grille button:active,
@@ -337,7 +338,7 @@ button {
   bottom: 0;
   height: 170px;
   display: grid;
-  grid-template-columns: 1fr 1fr 1fr 1fr;
+  grid-template-columns: repeat(5, 1fr); /* Accueil, Courses, Radio, Chercher, Éteindre (D-043) */
   background: var(--barre);
   color: var(--barre-encre);
   z-index: 3;
@@ -355,6 +356,9 @@ button {
 }
 
 .case span { text-align: center; line-height: 1.1; padding: 0 12px; }
+/* Un texte de la barre sur plus de deux lignes à 30 px ("Arrêter Mon petit France Inter"
+   en portrait) passe en 26 px (app.js, ajusterCase). */
+.case span.long { font-size: 26px; padding: 0 6px; }
 .case svg { font-size: 60px; stroke-width: 1.8; }
 .case.actif, .case:active { background: var(--barre-actif); color: var(--barre-actif-encre); }
 
@@ -665,6 +669,41 @@ button {
 }
 
 .station.en-cours .station-type { color: inherit; font-weight: 600; }
+
+/* Chercher (D-043) : deux cartes, une aide, "Fermer". Mêmes mesures que les stations. */
+
+.choix-liste { display: flex; flex-direction: column; gap: 18px; }
+
+.choix {
+  width: 100%;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  grid-template-rows: auto auto;
+  align-items: center;
+  align-content: center;
+  column-gap: 30px;
+  min-height: 160px;
+  padding: 24px 36px;
+  border-radius: var(--rayon);
+  border: 2px solid var(--contour);
+  text-align: left;
+}
+
+.choix-icone { grid-row: 1 / 3; grid-column: 1; font-size: 76px; stroke-width: 1.8; }
+.choix-nom { grid-column: 2; font-size: 48px; font-weight: 600; line-height: 1.2; }
+.choix-type { grid-column: 2; font-size: 32px; color: var(--encre-2); }
+.choix-fenetre { grid-row: 1 / 3; grid-column: 3; font-size: 52px; color: var(--encre-2); }
+
+/* La carte touchée : pleine, comme la station en lecture. L'autre s'efface. */
+.choix.en-cours { background: var(--encre); border-color: var(--encre); color: var(--fond); }
+.choix.en-cours .choix-type, .choix.en-cours .choix-fenetre { color: inherit; }
+.choix.en-attente { opacity: 0.45; }
+
+/* Deux lignes d'aide, toujours à la même place. Un échec remplace la première. */
+.aide { font-size: 32px; color: var(--encre-2); }
+.aide p { min-height: 44px; line-height: 44px; }
+.aide .echec { display: flex; align-items: center; gap: 14px; color: var(--encre); font-weight: 600; }
+.aide .echec svg { font-size: 40px; color: var(--chaud); }
 
 .radio-etat { font-size: 30px; color: var(--encre-2); }
 .radio-etat:empty { display: none; }
@@ -1580,6 +1619,18 @@ html[data-apparence="nuit"] .paysage .meteo-maintenant img { margin-left: 0; }
 .paysage .station-icone { font-size: 60px; }
 .paysage .volume { grid-column: 1; }
 .paysage #panneau-radio .panneau-fermer { grid-column: 2; }
+
+/* Chercher : les deux cartes côte à côte (860 px), l'aide et "Fermer" sur la même ligne,
+   comme la Radio (1048 + 576). */
+.paysage #panneau-chercher { display: grid; grid-template-columns: 1048px 576px; column-gap: 120px; row-gap: 26px; align-items: center; }
+.paysage #panneau-chercher > .poignee,
+.paysage #panneau-chercher > .panneau-titre,
+.paysage .choix-liste { grid-column: 1 / 3; }
+.paysage #panneau-chercher > .poignee { justify-self: center; }
+.paysage .choix-liste { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+.paysage .choix { min-height: 200px; }
+.paysage #panneau-chercher .aide { grid-column: 1; }
+.paysage #panneau-chercher .panneau-fermer { grid-column: 2; }
 
 /* Ingrédients et événement : le contenu défile, "Fermer" reste visible en bas. */
 .paysage #panneau-ingredients,
