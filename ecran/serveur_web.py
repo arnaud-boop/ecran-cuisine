@@ -21,6 +21,7 @@ from .agenda import ServiceAgenda
 from .courses import ErreurCourses, ServiceCourses
 from .meteo import ServiceMeteo
 from .radio import stations_pour_la_page
+from .recherche import ServiceRecherche
 from .reglages import RACINE
 from .repas import FORME_SLUG, ServiceRepas
 from .soleil import Soleil
@@ -62,6 +63,7 @@ class ServeurEcran(ThreadingHTTPServer):
         ecran: Ecran,
         courses: ServiceCourses,
         soleil: Soleil | None = None,
+        recherche: ServiceRecherche | None = None,
         dossier_web: Path = DOSSIER_WEB,
     ) -> None:
         self.meteo = meteo
@@ -71,6 +73,7 @@ class ServeurEcran(ThreadingHTTPServer):
         self.ecran = ecran
         self.courses = courses
         self.soleil = soleil
+        self.recherche = recherche
         self.dossier_web = dossier_web.resolve()
         super().__init__((ADRESSE, port), Gestionnaire)
 
@@ -179,7 +182,8 @@ class Gestionnaire(BaseHTTPRequestHandler):
         self._envoyer(HTTPStatus.OK, fichier.read_bytes(), TYPES[fichier.suffix.lower()], "no-cache")
 
     def do_POST(self) -> None:
-        """Actions de la page : éteindre et rallumer l'écran, ajouter et retirer un article.
+        """Actions de la page : éteindre et rallumer l'écran, ajouter et retirer un article,
+        ouvrir la fenêtre de recherche.
 
         Une page d'un autre site, ouverte dans le même navigateur, pourrait envoyer un
         POST vers 127.0.0.1 : l'en-tête Origin, quand il est présent, doit être celui de
@@ -220,6 +224,15 @@ class Gestionnaire(BaseHTTPRequestHandler):
                 # La page garde l'article tapé et montre le message : rien n'est perdu.
                 resultat = {**self.server.courses.etat_pour_la_page(), "ok": False, "annonce": str(erreur)}
             self._envoyer_json(resultat)
+        elif chemin == "/api/chercher":
+            # La page envoie seulement "web" ou "claude" : les adresses sont dans le serveur.
+            if self.server.recherche is None:
+                self._envoyer_json({"ok": False, "etat": "echec", "message": "Recherche non disponible."})
+                return
+            try:
+                self._envoyer_json(self.server.recherche.ouvrir(donnees.get("choix")))
+            except ValueError:
+                self._envoyer_json({"ok": False, "erreur": "Choix inconnu."}, HTTPStatus.BAD_REQUEST)
         else:
             self._envoyer_texte(HTTPStatus.NOT_FOUND, "Introuvable.")
 

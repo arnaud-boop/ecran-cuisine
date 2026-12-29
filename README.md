@@ -13,7 +13,8 @@ météo ouvre son détail, un toucher sur les départs ouvre la vue Tram (5 dép
 sens, messages de perturbation, schéma de la ligne), un toucher sur le plat ouvre sa fiche, et le bouton "Menu de la
 semaine" ouvre le menu. Le bouton "Ajouter aux courses" ajoute un article à la
 prochaine liste de courses, "Radio" joue France Inter, FIP ou Mon petit France Inter
-en direct, et "Éteindre l'écran" met l'écran en veille (et arrête la radio).
+en direct, "Chercher" ouvre DuckDuckGo ou Duck.ai dans une seconde fenêtre, et
+"Éteindre l'écran" met l'écran en veille (et arrête la radio).
 
 ## Lancer sur le Mac
 
@@ -37,6 +38,22 @@ ajouter à l'adresse :
 - `?apparence=jour` ou `?apparence=nuit` : une apparence fixe ;
 - `?apparence=passage` : des fondus d'une minute, en boucle ;
 - `?sens=paysage` : la mise en page en paysage.
+
+## Chercher : le web et Claude (une fois)
+
+La case "Chercher" ouvre une seconde fenêtre de Google Chrome par-dessus Tavla, sur
+DuckDuckGo ("Le web") ou sur Duck.ai ("Claude"). Le serveur lance lui-même Chrome
+(`/Applications/Google Chrome.app`), avec un profil à part dans `local/navigateur`,
+ignoré par Git : il contient les cookies et les réglages des deux sites.
+
+- La fenêtre se ferme avec sa croix. Elle se ferme aussi seule 60 minutes après son
+  ouverture, quand on éteint l'écran, et quand le serveur s'arrête.
+- Sur le Mac, garder Tavla dans une fenêtre normale : en plein écran, macOS ouvre la
+  recherche sur un autre bureau.
+- Une fois, pour que "Claude" ouvre bien Claude : toucher "Chercher", puis "Claude", et
+  dans Duck.ai choisir "Settings & More > Settings > Default AI Model > Claude Haiku 5.5"
+  et désactiver "Chat History". Le réglage reste dans le profil.
+- Edge sous Windows : pas encore (étape 4l).
 
 ## Agenda Google (une fois)
 
@@ -73,7 +90,7 @@ Pour la préparation des menus, dans le Terminal :
 - `ecran/` : réglages, serveur local, lecture des services.
 - `web/` : la page (HTML, CSS et JavaScript, sans compilation).
 - `tests/` : tests `unittest`, sans accès au réseau.
-- `local/` : réglages et cache de cette machine, ignorés par Git.
+- `local/` : réglages, cache et profil du navigateur de cette machine, ignorés par Git.
 
 Le serveur écoute seulement sur 127.0.0.1 et garde la dernière prévision reçue, qui
 reste affichée si un service ne répond pas.

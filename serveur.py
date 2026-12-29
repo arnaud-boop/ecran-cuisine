@@ -15,13 +15,15 @@ if sys.version_info < (3, 13):
 
 import argparse
 import logging
+import signal
 import subprocess
 import threading
 
 from ecran.agenda import ServiceAgenda
 from ecran.courses import ServiceCourses
 from ecran.meteo import ServiceMeteo
-from ecran.reglages import ErreurReglages, lire
+from ecran.recherche import ServiceRecherche, navigateur_du_systeme
+from ecran.reglages import DOSSIER_LOCAL, ErreurReglages, lire
 from ecran.repas import ServiceRepas
 from ecran.serveur_web import ADRESSE, ServeurEcran
 from ecran.soleil import Soleil
@@ -35,6 +37,10 @@ def ouvrir_dans_le_navigateur(url: str) -> None:
         return
     if subprocess.run(["open", "-a", "Google Chrome", url], capture_output=True).returncode != 0:
         subprocess.run(["open", url], capture_output=True)
+
+
+def arret_demande(signum: int, frame: object) -> None:
+    raise KeyboardInterrupt
 
 
 def main() -> int:
@@ -59,13 +65,16 @@ def main() -> int:
     transports = ServiceTransports(reglages.transports)
     repas = ServiceRepas(reglages.repas, fichier_cache=reglages.dossier_cache / "repas.json")
     agenda = ServiceAgenda(reglages.agenda, fichier_cache=reglages.dossier_cache / "agenda.json")
-    # Éteint, l'écran arrête seulement les lectures d'Entur (D-019).
-    ecran = Ecran(creer_retroeclairage(reglages.retroeclairage), [transports])
+    # Bouton "Chercher" (D-043) : une seconde fenêtre de navigateur, avec son profil dans
+    # local/navigateur (ignoré par Git).
+    recherche = ServiceRecherche(DOSSIER_LOCAL / "navigateur", navigateur_du_systeme())
+    # Éteint, l'écran arrête les lectures d'Entur (D-019) et ferme la fenêtre de recherche.
+    ecran = Ecran(creer_retroeclairage(reglages.retroeclairage), [transports, recherche])
     courses = ServiceCourses(reglages.courses)
     # Jour et nuit selon le soleil (D-038), au point de la météo.
     soleil = Soleil(reglages.meteo.latitude, reglages.meteo.longitude)
     try:
-        serveur = ServeurEcran(reglages.port, meteo, transports, repas, agenda, ecran, courses, soleil)
+        serveur = ServeurEcran(reglages.port, meteo, transports, repas, agenda, ecran, courses, soleil, recherche)
     except OSError as erreur:
         print(f"Le port {reglages.port} est déjà pris ? ({erreur})", file=sys.stderr)
         return 1
@@ -77,14 +86,22 @@ def main() -> int:
     repas.demarrer()
     agenda.demarrer()
     courses.demarrer()
+    recherche.demarrer()
     if arguments.ouvrir:
         threading.Thread(target=ouvrir_dans_le_navigateur, args=(url,), daemon=True).start()
+
+    # Fenêtre du Terminal fermée (SIGHUP) ou arrêt demandé (SIGTERM) : même arrêt qu'avec
+    # Ctrl+C, pour que la fenêtre de recherche se ferme aussi.
+    for nom in ("SIGHUP", "SIGTERM"):
+        if hasattr(signal, nom):
+            signal.signal(getattr(signal, nom), arret_demande)
 
     try:
         serveur.serve_forever()
     except KeyboardInterrupt:
         print("\nArrêt du serveur.")
     finally:
+        recherche.arreter()
         meteo.arreter()
         transports.arreter()
         repas.arreter()

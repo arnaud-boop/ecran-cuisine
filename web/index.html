@@ -27,6 +27,11 @@
   <symbol id="i-haut" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
   <symbol id="i-bas" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></symbol>
   <symbol id="i-direct" viewBox="0 0 24 24"><path d="M6 17V11M10 17V7M14 17v-8M18 17v-5"/></symbol>
+  <!-- Bouton "Chercher" (D-043) : loupe, globe, bulle, ouverture dans une autre fenêtre. -->
+  <symbol id="i-chercher" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.4 15.4 5.1 5.1"/></symbol>
+  <symbol id="i-web" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><ellipse cx="12" cy="12" rx="3.8" ry="8.5"/><path d="M3.5 12h17"/></symbol>
+  <symbol id="i-question" viewBox="0 0 24 24"><path d="M5.5 4.5h13a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H12l-4.5 4v-4h-2a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2z"/><path d="M8.3 10.5h.1M12 10.5h.1M15.7 10.5h.1"/></symbol>
+  <symbol id="i-fenetre" viewBox="0 0 24 24"><path d="M10 5.5H6a1.5 1.5 0 0 0-1.5 1.5v11A1.5 1.5 0 0 0 6 19.5h11a1.5 1.5 0 0 0 1.5-1.5v-4"/><path d="M14 4h6v6M20 4l-8.5 8.5"/></symbol>
 </svg>
 
 <!-- L'écran : 1200 x 1920 en portrait (1920 x 1200 en paysage), mis à l'échelle de la
@@ -181,6 +186,22 @@
     <button type="button" class="panneau-fermer" data-fermer-panneau>Fermer</button>
   </div>
 
+  <!-- Chercher (D-043) : un toucher sur une carte, et le site s'ouvre dans une seconde
+       fenêtre, par-dessus Tavla. La question se tape sur le site. -->
+  <div class="panneau panneau-chercher" id="panneau-chercher" hidden>
+    <div class="poignee"></div>
+    <h2 class="panneau-titre">Chercher</h2>
+    <ul class="choix-liste">
+      <li><button type="button" class="choix" data-choix="web"><svg class="choix-icone"><use href="#i-web"/></svg><span class="choix-nom">Le web</span><span class="choix-type">Chercher une page, avec DuckDuckGo</span><svg class="choix-fenetre"><use href="#i-fenetre"/></svg></button></li>
+      <li><button type="button" class="choix" data-choix="claude"><svg class="choix-icone"><use href="#i-question"/></svg><span class="choix-nom">Claude</span><span class="choix-type">Poser une question, avec Duck.ai</span><svg class="choix-fenetre"><use href="#i-fenetre"/></svg></button></li>
+    </ul>
+    <div class="aide">
+      <p id="chercher-aide">Pour revenir à Tavla, ferme la fenêtre avec sa croix.</p>
+      <p>Les enfants utilisent Claude avec un adulte.</p>
+    </div>
+    <button type="button" class="panneau-fermer" data-fermer-panneau>Fermer</button>
+  </div>
+
   <div class="panneau" id="panneau-ingredients" hidden>
     <div class="poignee"></div>
     <h2 class="panneau-titre">Ingrédients</h2>
@@ -193,6 +214,7 @@
     <button type="button" class="case" data-case="accueil"><svg><use href="#i-accueil"/></svg><span>Accueil</span></button>
     <button type="button" class="case" data-case="courses"><svg><use href="#i-courses"/></svg><span>Courses</span></button>
     <button type="button" class="case" data-case="radio"><svg><use href="#i-radio"/></svg><span>Radio</span></button>
+    <button type="button" class="case" data-case="chercher"><svg><use href="#i-chercher"/></svg><span>Chercher</span></button>
     <button type="button" class="case case-eteindre" data-case="eteindre"><svg><use href="#i-eteindre"/></svg><span>Éteindre</span></button>
   </nav>
 </div>
