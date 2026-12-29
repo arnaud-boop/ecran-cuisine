@@ -84,6 +84,14 @@ Pour la préparation des menus, dans le Terminal :
 
     python3 -m unittest
 
+Sous Windows, installer d'abord `tzdata`, la base des fuseaux horaires, que Windows n'a
+pas (le Mac a la sienne) :
+
+    python -m pip install --require-hashes -r dependances.txt
+
+GitHub lance aussi tous les tests sous Windows, à chaque pull request et à chaque
+fusion dans main (`.github/workflows/tests-windows.yml`).
+
 ## Organisation
 
 - `serveur.py` : point d'entrée.

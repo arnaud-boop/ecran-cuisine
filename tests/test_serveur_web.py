@@ -267,9 +267,52 @@ class TestServeurWeb(unittest.TestCase):
             "/meteo/../../ecran/reglages.py",
             "/../local/reglages.toml",
             "//etc/passwd",
+            # Chemins de Windows : autre dossier, lecteur, partage réseau, partie cachée.
+            "/..%5Cserveur.py",
+            "/meteo%5C..%5C..%5Cserveur.py",
+            "/C:%5CWindows%5Cwin.ini",
+            "/%5C%5Cmachine.invalid%5Cpartage%5Cx.js",
+            "/app.js::$DATA",
+            "/app.js:flux.js",
         ):
             with self.subTest(chemin=chemin):
                 self.assertEqual(self.get(chemin)[0], 404)
+
+    def test_un_seul_serveur_par_port(self):
+        # Aussi sous Windows, où SO_REUSEADDR laisserait un second serveur prendre le port.
+        try:
+            second = ServeurEcran(
+                self.serveur.port, FausseMeteo(), FauxTransports(), FauxRepas(), FauxAgenda(), self.ecran, self.courses
+            )
+        except OSError:
+            return
+        second.server_close()
+        self.fail("Un second serveur écoute sur le même port.")
+
+    def test_redemarrage_tout_de_suite_sur_le_meme_port(self):
+        # Tavla arrêtée puis relancée aussitôt : le port se reprend, même après des
+        # connexions que le serveur vient de fermer (point à voir sous Windows, avec
+        # SO_EXCLUSIVEADDRUSE).
+        def demarrer(port):
+            serveur = ServeurEcran(port, FausseMeteo(), FauxTransports(), FauxRepas(), FauxAgenda(), self.ecran, self.courses)
+            threading.Thread(target=serveur.serve_forever, daemon=True).start()
+            return serveur
+
+        premier = demarrer(0)
+        port = premier.port
+        for _ in range(5):
+            connexion = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            connexion.request("GET", "/api/repas")
+            self.assertEqual(connexion.getresponse().status, 200)
+            connexion.close()
+        premier.shutdown()
+        premier.server_close()
+        second = demarrer(port)
+        try:
+            self.assertEqual(second.port, port)
+        finally:
+            second.shutdown()
+            second.server_close()
 
     def test_dossier_et_fichier_absent(self):
         self.assertEqual(self.get("/meteo")[0], 404)
