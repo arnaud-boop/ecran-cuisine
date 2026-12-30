@@ -52,6 +52,15 @@ class TestRequete(unittest.TestCase):
         self.assertEqual(requete["variables"]["id1"], "NSR:StopPlace:99")
         self.assertIn("destinationDisplay { frontText }", requete["query"])
 
+    def test_departs_annules_demandes(self):
+        # Sans cette option, Entur écarte les trajets annulés (valeur par défaut : false)
+        # et la page ne peut jamais afficher "Annulé".
+        requete = construire_requete((ARRET,))["query"]
+        self.assertIn(
+            "estimatedCalls(numberOfDepartures: $nombre, timeRange: $fenetre, includeCancelledTrips: true)",
+            requete,
+        )
+
     def test_en_tete_et_client_name(self):
         reseau = FauxEntur(reponse_entur(arret_type()))
         service(reseau, Horloge(DEPART)).actualiser()

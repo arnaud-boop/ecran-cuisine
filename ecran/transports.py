@@ -57,11 +57,15 @@ CHAMPS_SITUATION = (
     "validityPeriod { startTime endTime } }"
 )
 
+# includeCancelledTrips vaut false par défaut chez Entur : sans lui, un trajet annulé
+# disparaît de la liste au lieu d'arriver avec cancellation à true, et la page ne peut
+# pas afficher "Annulé". Le schéma de la ligne (tram.py) ne le demande pas : un tram
+# annulé ne roule pas.
 CHAMPS_ARRET = f"""
     id
     name
     {CHAMPS_SITUATION}
-    estimatedCalls(numberOfDepartures: $nombre, timeRange: $fenetre) {{
+    estimatedCalls(numberOfDepartures: $nombre, timeRange: $fenetre, includeCancelledTrips: true) {{
       realtime
       cancellation
       aimedDepartureTime

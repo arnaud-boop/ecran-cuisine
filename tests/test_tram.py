@@ -137,6 +137,12 @@ class TestSchema(unittest.TestCase):
         self.assertIn("quay { id }", requete["query"])
         self.assertEqual(requete["variables"]["id0"], ARRET.id)
 
+    def test_trams_annules_absents_du_schema(self):
+        # Un tram annulé ne roule pas : la requête du schéma garde la valeur par défaut
+        # d'Entur, qui écarte les trajets annulés. Seule la liste des départs les demande.
+        self.assertNotIn("includeCancelledTrips", construire_requete_parcours((ARRET,))["query"])
+        self.assertIn("includeCancelledTrips: true", construire_requete((ARRET,))["query"])
+
     def test_arrets_dans_l_ordre_et_arret_de_l_ecran(self):
         schema = self.schema(trajet("Sentrum", "12:06", quittes=2))
         self.assertEqual(schema["arrets"], LIGNE)
