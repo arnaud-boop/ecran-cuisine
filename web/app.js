@@ -253,6 +253,7 @@ function mettreAJourBarre() {
     let actif = false;
     if (nom === "radio") actif = navigation.panneau === "panneau-radio";
     else if (nom === "chercher") actif = navigation.panneau === "panneau-chercher";
+    else if (nom === "eteindre") actif = navigation.panneau === "panneau-quitter";
     else if (nom === "accueil" || nom === "courses") actif = navigation.page === nom && !navigation.panneau;
     case_.classList.toggle("actif", actif);
   }
@@ -1761,7 +1762,126 @@ document.querySelector('.case[data-case="chercher"]').addEventListener("click", 
   else ouvrirChercher();
 });
 
-document.querySelector('.case[data-case="eteindre"]').addEventListener("click", eteindre);
+// --- Quitter Tavla (D-045) : appui long de 2 s sur "Éteindre", dans l'application -------
+
+// Le serveur dit si la page est dans la fenêtre de Tavla (/api/ecran, voir
+// synchroniserEcran). Dans un navigateur, "Éteindre" fait seulement ce qu'il faisait.
+let dansApplication = false;
+const APPUI_LONG_MS = 2000;
+const FERMETURE_AUTO_QUITTER_MS = 30 * 1000;
+const AIDE_QUITTER = "Pour rouvrir Tavla, touche son icône.";
+const caseEteindre = document.querySelector('.case[data-case="eteindre"]');
+const appuiLong = { minuterie: null, doigt: null, fait: false };
+let fermetureQuitter = null;
+let doigtPoseDansQuitter = false;
+let fermetureEnCours = false;
+
+function annulerAppuiLong() {
+  clearTimeout(appuiLong.minuterie);
+  appuiLong.minuterie = null;
+  appuiLong.doigt = null;
+}
+
+caseEteindre.addEventListener("pointerdown", (evenement) => {
+  appuiLong.fait = false;
+  annulerAppuiLong();
+  if (!dansApplication || !evenement.isPrimary) return;
+  appuiLong.doigt = evenement.pointerId;
+  appuiLong.minuterie = setTimeout(() => {
+    appuiLong.minuterie = null;
+    appuiLong.fait = true;
+    ouvrirQuitter();
+  }, APPUI_LONG_MS);
+});
+// Le doigt glisse hors du bouton avant les 2 s : rien ne se passe.
+caseEteindre.addEventListener("pointermove", (evenement) => {
+  if (appuiLong.minuterie === null || evenement.pointerId !== appuiLong.doigt) return;
+  const r = caseEteindre.getBoundingClientRect();
+  const dehors = evenement.clientX < r.left || evenement.clientX > r.right || evenement.clientY < r.top || evenement.clientY > r.bottom;
+  if (dehors) annulerAppuiLong();
+});
+caseEteindre.addEventListener("pointerleave", annulerAppuiLong);
+caseEteindre.addEventListener("pointercancel", annulerAppuiLong);
+caseEteindre.addEventListener("pointerup", () => {
+  annulerAppuiLong();
+  // Le click qui suit un appui long arrive tout de suite ; s'il ne vient pas, on oublie.
+  if (appuiLong.fait) setTimeout(() => (appuiLong.fait = false), 500);
+});
+caseEteindre.addEventListener("click", () => {
+  // Après un appui long, relever le doigt n'éteint pas l'écran.
+  if (appuiLong.fait) {
+    appuiLong.fait = false;
+    return;
+  }
+  eteindre();
+});
+
+function remettreQuitter() {
+  fermetureEnCours = false;
+  const oui = $("quitter-oui");
+  oui.classList.remove("en-cours");
+  oui.querySelector(".choix-type").textContent = "Fermer Tavla sur cet écran";
+  const non = $("quitter-non");
+  non.classList.remove("en-attente");
+  non.disabled = false;
+  const aide = $("quitter-aide");
+  aide.classList.remove("echec");
+  aide.replaceChildren(document.createTextNode(AIDE_QUITTER));
+}
+
+function ouvrirQuitter() {
+  remettreQuitter();
+  doigtPoseDansQuitter = false;
+  ouvrirPanneau("panneau-quitter");
+  relancerFermetureQuitter();
+}
+
+// Le panneau se ferme seul après 30 secondes sans toucher.
+function relancerFermetureQuitter() {
+  clearTimeout(fermetureQuitter);
+  fermetureQuitter = setTimeout(() => {
+    if (navigation.panneau === "panneau-quitter" && !fermetureEnCours) fermerPanneau();
+  }, FERMETURE_AUTO_QUITTER_MS);
+}
+
+// Un bouton du panneau ne compte que si un doigt s'y est posé après l'ouverture : le doigt
+// de l'appui long, en se relevant, ne touche rien. Un click du clavier (detail 0) compte.
+$("panneau-quitter").addEventListener("pointerdown", () => {
+  doigtPoseDansQuitter = true;
+  relancerFermetureQuitter();
+});
+$("quitter-non").addEventListener("click", (evenement) => {
+  if (doigtPoseDansQuitter || evenement.detail === 0) fermerPanneau();
+});
+$("quitter-oui").addEventListener("click", (evenement) => {
+  if (doigtPoseDansQuitter || evenement.detail === 0) quitterTavla();
+});
+
+// "Quitter" : la radio s'arrête, puis le serveur ferme la fenêtre, comme sa croix
+// (recherche, serveur, fenêtre).
+async function quitterTavla() {
+  if (fermetureEnCours) return;
+  fermetureEnCours = true;
+  clearTimeout(fermetureQuitter);
+  arreterRadio();
+  const oui = $("quitter-oui");
+  oui.classList.add("en-cours");
+  oui.querySelector(".choix-type").textContent = "Fermeture…";
+  const non = $("quitter-non");
+  non.classList.add("en-attente");
+  non.disabled = true;
+  try {
+    const reponse = await fetch("/api/quitter", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+    if (reponse.ok) return; // la fenêtre se ferme
+  } catch (erreur) {
+    // Serveur injoignable : le message ci-dessous.
+  }
+  remettreQuitter();
+  const aide = $("quitter-aide");
+  aide.classList.add("echec");
+  aide.replaceChildren(icone("i-alerte"), document.createTextNode("Tavla ne s'est pas fermée. Réessaie."));
+  relancerFermetureQuitter();
+}
 
 // Un texte de la barre sur plus de deux lignes à 30 px passe en 26 px (design.md, section 8,
 // "Bouton Chercher") : "Arrêter Mon petit France Inter" tient alors sur deux lignes.
@@ -1916,7 +2036,11 @@ async function synchroniserEcran() {
   // Au chargement de la page : reprendre l'état du serveur (éteint ou allumé).
   try {
     const reponse = await fetch("/api/ecran", { cache: "no-store" });
-    if (reponse.ok) montrerVeille(!(await reponse.json()).allume);
+    if (reponse.ok) {
+      const etat = await reponse.json();
+      montrerVeille(!etat.allume);
+      dansApplication = etat.application === true;
+    }
   } catch (erreur) {
     // Serveur injoignable : on reste allumé.
   }

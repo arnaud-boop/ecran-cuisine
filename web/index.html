@@ -202,6 +202,19 @@
     <button type="button" class="panneau-fermer" data-fermer-panneau>Fermer</button>
   </div>
 
+  <!-- Quitter Tavla (D-045) : appui long sur "Éteindre", dans l'application seulement. -->
+  <div class="panneau panneau-quitter" id="panneau-quitter" hidden>
+    <div class="poignee"></div>
+    <h2 class="panneau-titre">Quitter Tavla&nbsp;?</h2>
+    <ul class="choix-liste">
+      <li><button type="button" class="choix" id="quitter-oui"><svg class="choix-icone"><use href="#i-eteindre"/></svg><span class="choix-nom">Quitter</span><span class="choix-type">Fermer Tavla sur cet écran</span></button></li>
+      <li><button type="button" class="choix" id="quitter-non"><svg class="choix-icone"><use href="#i-retour"/></svg><span class="choix-nom">Annuler</span><span class="choix-type">Revenir à Tavla</span></button></li>
+    </ul>
+    <div class="aide">
+      <p id="quitter-aide">Pour rouvrir Tavla, touche son icône.</p>
+    </div>
+  </div>
+
   <div class="panneau" id="panneau-ingredients" hidden>
     <div class="poignee"></div>
     <h2 class="panneau-titre">Ingrédients</h2>

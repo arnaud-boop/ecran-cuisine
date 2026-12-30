@@ -1,3 +1,6 @@
 # Fins de ligne LF dans la copie du dépôt, aussi sous Windows : les fichiers sont les
 # mêmes partout (tests, page, lanceur du Mac). Git reconnaît seul les fichiers binaires.
 * text=auto eol=lf
+
+# Les scripts de cmd.exe veulent des fins de ligne CRLF.
+*.cmd text eol=crlf

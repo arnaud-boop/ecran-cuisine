@@ -1632,6 +1632,13 @@ html[data-apparence="nuit"] .paysage .meteo-maintenant img { margin-left: 0; }
 .paysage #panneau-chercher .aide { grid-column: 1; }
 .paysage #panneau-chercher .panneau-fermer { grid-column: 2; }
 
+/* Quitter Tavla : comme "Chercher", les deux cartes côte à côte, l'aide dessous. */
+.paysage #panneau-quitter { display: grid; grid-template-columns: 1048px 576px; column-gap: 120px; row-gap: 26px; align-items: center; }
+.paysage #panneau-quitter > .poignee,
+.paysage #panneau-quitter > .panneau-titre,
+.paysage #panneau-quitter .aide { grid-column: 1 / 3; }
+.paysage #panneau-quitter > .poignee { justify-self: center; }
+
 /* Ingrédients et événement : le contenu défile, "Fermer" reste visible en bas. */
 .paysage #panneau-ingredients,
 .paysage #panneau-evenement { overflow: hidden; }

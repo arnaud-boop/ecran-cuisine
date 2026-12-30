@@ -14,7 +14,8 @@ sens, messages de perturbation, schéma de la ligne), un toucher sur le plat ouv
 semaine" ouvre le menu. Le bouton "Ajouter aux courses" ajoute un article à la
 prochaine liste de courses, "Radio" joue France Inter, FIP ou Mon petit France Inter
 en direct, "Chercher" ouvre DuckDuckGo ou Duck.ai dans une seconde fenêtre, et
-"Éteindre l'écran" met l'écran en veille (et arrête la radio).
+"Éteindre l'écran" met l'écran en veille (et arrête la radio). Tavla s'ouvre aussi comme
+une application, dans sa propre fenêtre (voir "L'application Tavla").
 
 ## Lancer sur le Mac
 
@@ -39,6 +40,32 @@ ajouter à l'adresse :
 - `?apparence=passage` : des fondus d'une minute, en boucle ;
 - `?sens=paysage` : la mise en page en paysage.
 
+## L'application Tavla
+
+`tavla.py` ouvre Tavla dans sa propre fenêtre, en paysage, et démarre le serveur avec elle
+(D-045). La page est dessinée par WebKit sur le Mac et par WebView2, le moteur d'Edge,
+sous Windows. Il faut le paquet pywebview, installé à part dans `local/python-tavla`
+(versions et empreintes fixées dans `dependances-application.txt`). `serveur.py` et
+`lancer.command` marchent toujours sans lui.
+
+- Mac : double-clic sur `tavla.command`. Au premier lancement, il crée l'environnement
+  Python dans `local/python-tavla` (une minute environ), puis ouvre Tavla dans une
+  fenêtre normale, en 16:10. Pour essayer, dans le Terminal : `./tavla.command --sans-bord`
+  (fenêtre sans bord), `./tavla.command --apparence passage` (fondus jour et nuit d'une
+  minute).
+- Windows : installer Python 3.13 depuis python.org, puis double-clic sur
+  `installer-windows.cmd`, une fois. Il crée l'environnement dans `local\python-tavla`
+  et le raccourci "Tavla" (menu Démarrer), avec son icône. Tavla s'ouvre alors en plein
+  écran, sans bord. `installer-windows.cmd --demarrage` l'ouvre aussi à l'ouverture de
+  session. Ni droits d'administrateur, ni réglage de Windows.
+- Pour quitter : la croix (Mac), Alt+F4 (Windows), ou un appui long de 2 secondes sur
+  "Éteindre", puis "Quitter". Un toucher court éteint l'écran, comme avant. Tout
+  s'arrête : radio, recherche, serveur, fenêtre.
+- Un second lancement remet devant la fenêtre déjà ouverte. Si un autre programme tient
+  le port, une petite fenêtre le dit.
+- Le journal est dans `local/tavla.log` (1 Mo au plus, l'ancien gardé une fois), et les
+  réglages de la page (volume de la radio) dans `local/webview`.
+
 ## Chercher : le web et Claude (une fois)
 
 La case "Chercher" ouvre une seconde fenêtre de Google Chrome par-dessus Tavla, sur
@@ -53,7 +80,7 @@ ignoré par Git : il contient les cookies et les réglages des deux sites.
 - Une fois, pour que "Claude" ouvre bien Claude : toucher "Chercher", puis "Claude", et
   dans Duck.ai choisir "Settings & More > Settings > Default AI Model > Claude Haiku 5.5"
   et désactiver "Chat History". Le réglage reste dans le profil.
-- Edge sous Windows : pas encore (étape 4l).
+- Sous Windows, c'est Microsoft Edge, avec le même profil à part dans `local\navigateur`.
 
 ## Agenda Google (une fois)
 
@@ -94,11 +121,14 @@ fusion dans main (`.github/workflows/tests-windows.yml`).
 
 ## Organisation
 
-- `serveur.py` : point d'entrée.
+- `serveur.py` : le serveur seul ; `tavla.py` : l'application, avec sa fenêtre.
 - `ecran/` : réglages, serveur local, lecture des services.
 - `web/` : la page (HTML, CSS et JavaScript, sans compilation).
-- `tests/` : tests `unittest`, sans accès au réseau.
-- `local/` : réglages, cache et profil du navigateur de cette machine, ignorés par Git.
+- `icone/` : l'icône de Tavla (ICO pour Windows, PNG pour le Mac).
+- `tests/` : tests `unittest`, sans accès au réseau et sans pywebview.
+- `essais/` : essais réels sous Windows, lancés par GitHub (`essai-windows.yml`).
+- `local/` : réglages, cache, journal, profil du navigateur et environnement Python de
+  l'application, propres à cette machine et ignorés par Git.
 
 Le serveur écoute seulement sur 127.0.0.1 et garde la dernière prévision reçue, qui
 reste affichée si un service ne répond pas.

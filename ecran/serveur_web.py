@@ -13,7 +13,9 @@ import logging
 import os
 import re
 import socket
+import threading
 import urllib.parse
+from collections.abc import Callable
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -72,6 +74,8 @@ class ServeurEcran(ThreadingHTTPServer):
         soleil: Soleil | None = None,
         recherche: ServiceRecherche | None = None,
         dossier_web: Path = DOSSIER_WEB,
+        premier_plan: Callable[[], None] | None = None,
+        quitter: Callable[[], None] | None = None,
     ) -> None:
         self.meteo = meteo
         self.transports = transports
@@ -81,6 +85,9 @@ class ServeurEcran(ThreadingHTTPServer):
         self.courses = courses
         self.soleil = soleil
         self.recherche = recherche
+        # Dans l'application seulement (tavla.py) : remettre la fenêtre devant, et la fermer.
+        self.premier_plan = premier_plan
+        self.quitter = quitter
         self.dossier_web = dossier_web.resolve()
         super().__init__((ADRESSE, port), Gestionnaire)
 
@@ -165,7 +172,8 @@ class Gestionnaire(BaseHTTPRequestHandler):
             self._envoyer_json(self.server.courses.etat_pour_la_page())
             return
         if chemin == "/api/ecran":
-            self._envoyer_json(self.server.ecran.etat())
+            # "application" : la page est dans la fenêtre de Tavla, où l'on peut la quitter.
+            self._envoyer_json({**self.server.ecran.etat(), "application": self.server.quitter is not None})
             return
         if chemin == "/api/agenda":
             self._envoyer_json(self.server.agenda.etat_pour_la_page())
@@ -200,7 +208,8 @@ class Gestionnaire(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         """Actions de la page : éteindre et rallumer l'écran, ajouter et retirer un article,
-        ouvrir la fenêtre de recherche.
+        ouvrir la fenêtre de recherche, quitter l'application. Et pour un second lancement de
+        l'application : remettre la première fenêtre devant.
 
         Une page d'un autre site, ouverte dans le même navigateur, pourrait envoyer un
         POST vers 127.0.0.1 : l'en-tête Origin, quand il est présent, doit être celui de
@@ -250,6 +259,13 @@ class Gestionnaire(BaseHTTPRequestHandler):
                 self._envoyer_json(self.server.recherche.ouvrir(donnees.get("choix")))
             except ValueError:
                 self._envoyer_json({"ok": False, "erreur": "Choix inconnu."}, HTTPStatus.BAD_REQUEST)
+        elif chemin == "/api/premier-plan" and self.server.premier_plan is not None:
+            self.server.premier_plan()
+            self._envoyer_json({"ok": True})
+        elif chemin == "/api/quitter" and self.server.quitter is not None:
+            # La réponse part d'abord : la fermeture arrête aussi ce serveur.
+            self._envoyer_json({"ok": True})
+            threading.Thread(target=self.server.quitter, name="quitter", daemon=True).start()
         else:
             self._envoyer_texte(HTTPStatus.NOT_FOUND, "Introuvable.")
 

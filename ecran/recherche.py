@@ -13,12 +13,13 @@ ouvert sur la machine : elle ne reçoit rien d'eux, et on n'arrête qu'elle.
 - La page envoie seulement "web" ou "claude" : les adresses sont ici, jamais reçues.
 
 Ce qui dépend du système (chemin du programme, façon d'arrêter, instance restée ouverte)
-est dans la classe Navigateur et ses variantes : Chrome sur le Mac pour la 4m. Edge sous
-Windows viendra à la 4l (voir navigateur_du_systeme).
+est dans la classe Navigateur et ses variantes : Chrome sur le Mac (4m), Edge sous Windows
+(4l). Voir navigateur_du_systeme.
 """
 
 from __future__ import annotations
 
+import base64
 import logging
 import os
 import re
@@ -28,7 +29,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable
-from pathlib import Path, PurePath, PurePosixPath
+from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
 
 ADRESSES = {
     "web": "https://duckduckgo.com/",
@@ -126,14 +127,129 @@ class ChromeMac(Navigateur):
         os.kill(pid, signal.SIGKILL)
 
 
-def navigateur_du_systeme() -> Navigateur | None:
-    """Le navigateur de cette machine, ou None s'il n'est pas encore pris en charge.
+# Sans fenêtre de console : sous pythonw, un programme en console en ouvrirait une.
+SANS_CONSOLE = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+PROCESSUS_INTROUVABLE = 128  # code de taskkill
 
-    Windows (Edge) : à la 4l. À essayer alors : chemin de msedge.exe, arrêt propre par une
-    demande de fermeture (Popen.terminate force l'arrêt sous Windows), Startup boost.
-    """
+
+class EdgeWindows(Navigateur):
+    """Microsoft Edge sous Windows (4l). Pas de ps ni de signaux : PowerShell pour retrouver
+    les instances, taskkill pour arrêter, l'API de Windows pour savoir si un processus vit.
+    Jamais os.kill(pid, 0) : sous Windows, il arrête le processus.
+
+    Arrêt propre : taskkill sans /F demande aux fenêtres de se fermer ; Edge enregistre
+    alors son profil. Arrêt forcé : taskkill /F, seulement pour le processus lancé par le
+    serveur (voir ServiceRecherche._arreter)."""
+
+    nom = "Microsoft Edge"
+
+    def __init__(self, programme: PurePath, executer: Callable[..., subprocess.CompletedProcess] = subprocess.run) -> None:
+        self.programme = programme
+        self._executer = executer
+
+    def commande(self, profil: Path, adresse: str) -> list[str]:
+        return [
+            str(self.programme),
+            f"--user-data-dir={profil}",
+            "--no-first-run",
+            "--no-default-browser-check",
+            "--new-window",
+            adresse,
+        ]
+
+    def liste_des_processus(self) -> str:
+        """Une ligne par processus msedge.exe : "pid ligne de commande"."""
+        script = (
+            "[Console]::OutputEncoding = [Text.Encoding]::UTF8; "
+            "Get-CimInstance Win32_Process -Filter \"Name = 'msedge.exe'\" | "
+            "ForEach-Object { \"$($_.ProcessId) $($_.CommandLine)\" }"
+        )
+        # Encodé : aucun guillemet à protéger sur la ligne de commande de Windows.
+        encode = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
+        try:
+            resultat = self._executer(
+                ["powershell", "-NoProfile", "-NonInteractive", "-EncodedCommand", encode],
+                capture_output=True, timeout=30, creationflags=SANS_CONSOLE,
+            )
+        except (OSError, subprocess.SubprocessError):
+            return ""
+        return resultat.stdout.decode("utf-8", "replace") if isinstance(resultat.stdout, bytes) else (resultat.stdout or "")
+
+    def instances(self, profil: Path) -> list[int]:
+        # Les chemins de Windows ignorent la casse ; la ligne de commande peut mettre
+        # l'argument entre guillemets s'il contient une espace.
+        repere = re.compile(re.escape(f"--user-data-dir={profil}") + r'("|\s|$)', re.IGNORECASE)
+        pids = []
+        for ligne in self.liste_des_processus().splitlines():
+            pid, _, commande = ligne.strip().partition(" ")
+            # Le programme : jusqu'au premier ".exe", avec ou sans guillemets.
+            programme = re.match(r'"?(.*?\.exe)"?(\s|$)', commande, re.IGNORECASE)
+            est_edge = programme is not None and programme.group(1).lower().endswith("msedge.exe")
+            if est_edge and repere.search(commande) and "--type=" not in commande:
+                if pid.isdigit():
+                    pids.append(int(pid))
+        return pids
+
+    def vivant(self, pid: int) -> bool:
+        import ctypes
+
+        noyau = ctypes.WinDLL("kernel32", use_last_error=True)
+        noyau.OpenProcess.restype = ctypes.c_void_p
+        poignee = noyau.OpenProcess(0x00100000 | 0x1000, False, pid)  # SYNCHRONIZE | QUERY_LIMITED_INFORMATION
+        if not poignee:
+            return ctypes.get_last_error() == 5  # accès refusé : il existe
+        try:
+            return noyau.WaitForSingleObject(ctypes.c_void_p(poignee), 0) == 0x102  # WAIT_TIMEOUT : il tourne
+        finally:
+            noyau.CloseHandle(ctypes.c_void_p(poignee))
+
+    def _taskkill(self, *options: str, pid: int) -> None:
+        resultat = self._executer(["taskkill", *options, "/PID", str(pid)], capture_output=True, creationflags=SANS_CONSOLE)
+        if resultat.returncode == PROCESSUS_INTROUVABLE:
+            raise ProcessLookupError(pid)
+        if resultat.returncode != 0:
+            raise PermissionError(f"taskkill a répondu {resultat.returncode}")
+
+    def demander_arret(self, pid: int) -> None:
+        self._taskkill(pid=pid)
+
+    def forcer_arret(self, pid: int) -> None:
+        self._taskkill("/F", "/T", pid=pid)
+
+
+def trouver_edge() -> PureWindowsPath | None:
+    """msedge.exe : d'après le registre (App Paths), sinon aux emplacements habituels."""
+    try:
+        import winreg
+    except ImportError:
+        return None
+    cles = (r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe",
+            r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe")
+    for racine in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+        for cle in cles:
+            try:
+                with winreg.OpenKey(racine, cle) as ouverte:
+                    valeur, _ = winreg.QueryValueEx(ouverte, None)
+            except OSError:
+                continue
+            if valeur and Path(valeur).is_file():
+                return PureWindowsPath(valeur)
+    for variable in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"):
+        dossier = os.environ.get(variable)
+        if dossier:
+            candidat = Path(dossier) / "Microsoft" / "Edge" / "Application" / "msedge.exe"
+            if candidat.is_file():
+                return PureWindowsPath(candidat)
+    return None
+
+
+def navigateur_du_systeme() -> Navigateur | None:
+    """Le navigateur de cette machine, ou None s'il n'est pas pris en charge ou introuvable."""
     if sys.platform == "darwin":
         return ChromeMac()
+    if sys.platform == "win32":
+        programme = trouver_edge()
+        return EdgeWindows(programme) if programme else None
     return None
 
 

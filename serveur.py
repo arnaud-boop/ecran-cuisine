@@ -4,6 +4,9 @@
     python3 serveur.py            démarre le serveur sur http://127.0.0.1:<port>
     python3 serveur.py --ouvrir   démarre le serveur et ouvre la page dans Chrome (Mac)
 
+L'application, avec sa propre fenêtre, est tavla.py (D-045). serveur.py n'a besoin d'aucun
+paquet.
+
 Les réglages sont lus dans local/reglages.toml (modèle : reglages.exemple.toml).
 Ctrl+C arrête le serveur.
 """
@@ -19,16 +22,8 @@ import signal
 import subprocess
 import threading
 
-from ecran.agenda import ServiceAgenda
-from ecran.courses import ServiceCourses
-from ecran.meteo import ServiceMeteo
-from ecran.recherche import ServiceRecherche, navigateur_du_systeme
-from ecran.reglages import DOSSIER_LOCAL, ErreurReglages, lire
-from ecran.repas import ServiceRepas
-from ecran.serveur_web import ADRESSE, ServeurEcran
-from ecran.soleil import Soleil
-from ecran.transports import ServiceTransports
-from ecran.veille import Ecran, creer_retroeclairage
+from ecran.application import Application
+from ecran.reglages import ErreurReglages, lire
 
 
 def ouvrir_dans_le_navigateur(url: str) -> None:
@@ -61,32 +56,15 @@ def main() -> int:
         print(erreur, file=sys.stderr)
         return 1
 
-    meteo = ServiceMeteo(reglages.meteo, fichier_cache=reglages.dossier_cache / "meteo.json")
-    transports = ServiceTransports(reglages.transports)
-    repas = ServiceRepas(reglages.repas, fichier_cache=reglages.dossier_cache / "repas.json")
-    agenda = ServiceAgenda(reglages.agenda, fichier_cache=reglages.dossier_cache / "agenda.json")
-    # Bouton "Chercher" (D-043) : une seconde fenêtre de navigateur, avec son profil dans
-    # local/navigateur (ignoré par Git).
-    recherche = ServiceRecherche(DOSSIER_LOCAL / "navigateur", navigateur_du_systeme())
-    # Éteint, l'écran arrête les lectures d'Entur (D-019) et ferme la fenêtre de recherche.
-    ecran = Ecran(creer_retroeclairage(reglages.retroeclairage), [transports, recherche])
-    courses = ServiceCourses(reglages.courses)
-    # Jour et nuit selon le soleil (D-038), au point de la météo.
-    soleil = Soleil(reglages.meteo.latitude, reglages.meteo.longitude)
     try:
-        serveur = ServeurEcran(reglages.port, meteo, transports, repas, agenda, ecran, courses, soleil, recherche)
+        application = Application(reglages)
     except OSError as erreur:
         print(f"Le port {reglages.port} est déjà pris ? ({erreur})", file=sys.stderr)
         return 1
 
-    url = f"http://{ADRESSE}:{serveur.port}"
+    url = application.url
     print(f"Écran de cuisine : {url}  (Ctrl+C pour arrêter)", flush=True)
-    meteo.demarrer()
-    transports.demarrer()
-    repas.demarrer()
-    agenda.demarrer()
-    courses.demarrer()
-    recherche.demarrer()
+    application.demarrer()
     if arguments.ouvrir:
         threading.Thread(target=ouvrir_dans_le_navigateur, args=(url,), daemon=True).start()
 
@@ -99,17 +77,11 @@ def main() -> int:
             signal.signal(getattr(signal, nom), arret_demande)
 
     try:
-        serveur.serve_forever()
+        application.servir()
     except KeyboardInterrupt:
         print("\nArrêt du serveur.")
     finally:
-        recherche.arreter()
-        meteo.arreter()
-        transports.arreter()
-        repas.arreter()
-        agenda.arreter()
-        courses.arreter()
-        serveur.server_close()
+        application.arreter()
     return 0
 
 
