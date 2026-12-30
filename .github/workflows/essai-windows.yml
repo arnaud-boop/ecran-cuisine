@@ -1,0 +1,87 @@
+# Essai réel sous Windows (4l) : Edge pour "Chercher", l'installateur (environnement et
+# raccourci), et la fenêtre de tavla.py. Lancé à la main (workflow_dispatch, une fois ce
+# fichier dans main), et pour une pull request qui touche ces fichiers.
+# Droit de lire le dépôt seulement, aucun secret, actions de GitHub fixées par leur
+# empreinte de commit (la version est en commentaire).
+name: Essai sous Windows
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "ecran/recherche.py"
+      - "ecran/application.py"
+      - "ecran/serveur_web.py"
+      - "tavla.py"
+      - "installer_windows.py"
+      - "installer-windows.cmd"
+      - "dependances.txt"
+      - "dependances-application.txt"
+      - "icone/**"
+      - "essais/**"
+      - "web/**"
+      - ".github/workflows/essai-windows.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  essai:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Copie du dépôt
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Python 3.13
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      # Sur cette machine seulement : Edge ne reste pas actif après la croix, et ne montre
+      # pas ses pages de premier lancement. Pour le Legion Go, ce sera décidé plus tard.
+      - name: Stratégies d'Edge (machine de GitHub)
+        shell: pwsh
+        run: |
+          $cle = "HKCU:\Software\Policies\Microsoft\Edge"
+          New-Item -Path $cle -Force | Out-Null
+          New-ItemProperty -Path $cle -Name StartupBoostEnabled -Value 0 -PropertyType DWord -Force | Out-Null
+          New-ItemProperty -Path $cle -Name BackgroundModeEnabled -Value 0 -PropertyType DWord -Force | Out-Null
+          New-ItemProperty -Path $cle -Name HideFirstRunExperience -Value 1 -PropertyType DWord -Force | Out-Null
+          Get-ItemProperty -Path $cle | Format-List StartupBoostEnabled, BackgroundModeEnabled, HideFirstRunExperience
+
+      - name: Edge (lancement, instance, arrêt propre, profil gardé)
+        run: python essais/essai_edge.py
+
+      - name: Installateur (environnement Python et raccourci)
+        env:
+          CI: "true"
+        run: .\installer-windows.cmd
+
+      - name: Raccourci (cible, icône, identifiant)
+        run: python installer_windows.py --verifier
+
+      - name: Fenêtre de tavla.py (ouverture, puis "Quitter")
+        shell: pwsh
+        run: |
+          $pythonw = "local\python-tavla\Scripts\pythonw.exe"
+          $p = Start-Process -FilePath $pythonw -ArgumentList "tavla.py --essai 8" -Wait -PassThru
+          Get-Content local\tavla.log
+          if ($p.ExitCode -ne 0) { throw "tavla.py s'est terminé avec le code $($p.ExitCode)." }
+          if (-not (Select-String -Path local\tavla.log -Pattern "Page affichée" -Quiet)) { throw "La page ne s'est pas affichée." }
+
+      - name: Second lancement (la première fenêtre revient devant)
+        shell: pwsh
+        run: |
+          $pythonw = "local\python-tavla\Scripts\pythonw.exe"
+          Remove-Item local\tavla.log -ErrorAction SilentlyContinue
+          $premier = Start-Process -FilePath $pythonw -ArgumentList "tavla.py --essai 25" -PassThru
+          Start-Sleep -Seconds 12
+          $second = Start-Process -FilePath $pythonw -ArgumentList "tavla.py" -Wait -PassThru
+          $premier.WaitForExit()
+          Get-Content local\tavla.log
+          if ($second.ExitCode -ne 0) { throw "Le second lancement s'est terminé avec le code $($second.ExitCode)." }
+          if (-not (Select-String -Path local\tavla.log -Pattern "revient devant" -Quiet)) { throw "Pas de retour au premier plan." }
+          if ($premier.ExitCode -ne 0) { throw "Le premier s'est terminé avec le code $($premier.ExitCode)." }

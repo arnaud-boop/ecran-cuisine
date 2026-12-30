@@ -314,6 +314,13 @@ class TestServeurWeb(unittest.TestCase):
             second.shutdown()
             second.server_close()
 
+    def test_routes_de_l_application_absentes_sans_fenetre(self):
+        # serveur.py : pas de fenêtre, donc ni "premier plan" ni "quitter".
+        self.assertFalse(json.loads(self.get("/api/ecran")[2])["application"])
+        for route in ("/api/premier-plan", "/api/quitter"):
+            with self.subTest(route=route):
+                self.assertEqual(self.get(route, methode="POST")[0], 404)
+
     def test_dossier_et_fichier_absent(self):
         self.assertEqual(self.get("/meteo")[0], 404)
         self.assertEqual(self.get("/absent.html")[0], 404)

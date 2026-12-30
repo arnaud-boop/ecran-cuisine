@@ -5,11 +5,15 @@ Aucun vrai navigateur : faux programme, faux processus, faux minuteur.
 
 from __future__ import annotations
 
+import base64
+import subprocess
 import tempfile
 import unittest
-from pathlib import Path, PurePosixPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
+from unittest import mock
 
-from ecran.recherche import ADRESSES, DUREE_MAXIMUM_S, ChromeMac, Navigateur, ServiceRecherche
+from ecran import recherche
+from ecran.recherche import ADRESSES, DUREE_MAXIMUM_S, ChromeMac, EdgeWindows, Navigateur, ServiceRecherche
 
 
 class FauxProcessus:
@@ -408,6 +412,88 @@ class TestChromeMac(unittest.TestCase):
                 ])
 
         self.assertEqual(Chrome().instances(self.PROFIL), [101])
+
+
+class TestEdgeWindows(unittest.TestCase):
+    # Des chemins de Windows, écrits comme tels : ces tests tournent aussi sur le Mac.
+    PROGRAMME = PureWindowsPath(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe")
+    PROFIL = PureWindowsPath(r"C:\Users\Tavla\ecran-cuisine\local\navigateur")
+
+    def edge(self, **reponses):
+        appels = []
+
+        def executer(arguments, **options):
+            appels.append((arguments, options))
+            return subprocess.CompletedProcess(arguments, reponses.get("code", 0), reponses.get("sortie", b""), b"")
+
+        return EdgeWindows(self.PROGRAMME, executer=executer), appels
+
+    def test_commande(self):
+        edge, _ = self.edge()
+        commande = edge.commande(self.PROFIL, ADRESSES["claude"])
+        self.assertEqual(commande[0], str(self.PROGRAMME))
+        self.assertIn(r"--user-data-dir=C:\Users\Tavla\ecran-cuisine\local\navigateur", commande)
+        self.assertEqual(commande[-2:], ["--new-window", "https://duck.ai/"])
+        self.assertIn("--no-first-run", commande)
+        self.assertFalse(any(a.startswith(("--app", "--remote-debugging", "--kiosk")) for a in commande))
+
+    def test_liste_par_powershell_sans_console(self):
+        edge, appels = self.edge(sortie="12 msedge\n".encode("utf-8"))
+        self.assertEqual(edge.liste_des_processus(), "12 msedge\n")
+        arguments, options = appels[0]
+        self.assertEqual(arguments[:4], ["powershell", "-NoProfile", "-NonInteractive", "-EncodedCommand"])
+        script = base64.b64decode(arguments[4]).decode("utf-16-le")
+        self.assertIn("Get-CimInstance Win32_Process", script)
+        self.assertIn("msedge.exe", script)
+        self.assertEqual(options["creationflags"], recherche.SANS_CONSOLE)
+
+    def test_instances_de_ce_profil_seulement(self):
+        p = str(self.PROGRAMME)
+        lignes = "\n".join([
+            f'101 "{p}" --user-data-dir={self.PROFIL} --no-first-run --new-window https://duckduckgo.com/',
+            f'102 "{p}" --type=renderer --user-data-dir={self.PROFIL}',
+            f"103 {p.upper()} --user-data-dir={str(self.PROFIL).upper()} --new-window",
+            f'104 "{p}" --user-data-dir={self.PROFIL}2',
+            f'105 "C:\\Windows\\notepad.exe" --user-data-dir={self.PROFIL}',
+            "106 ",
+            f'107 "{p}" --user-data-dir={self.PROFIL}',
+        ])
+        edge, _ = self.edge(sortie=lignes.encode("utf-8"))
+        self.assertEqual(edge.instances(self.PROFIL), [101, 103, 107])
+
+    def test_profil_avec_une_espace(self):
+        profil = PureWindowsPath(r"C:\Users\Ta vla\local\navigateur")
+        sortie = f'201 "{self.PROGRAMME}" "--user-data-dir={profil}" --new-window https://duck.ai/'.encode("utf-8")
+        edge, _ = self.edge(sortie=sortie)
+        self.assertEqual(edge.instances(profil), [201])
+
+    def test_arret_par_taskkill(self):
+        edge, appels = self.edge()
+        edge.demander_arret(42)
+        edge.forcer_arret(42)
+        self.assertEqual([a for a, _ in appels], [["taskkill", "/PID", "42"], ["taskkill", "/F", "/T", "/PID", "42"]])
+        self.assertTrue(all(o["creationflags"] == recherche.SANS_CONSOLE for _, o in appels))
+
+    def test_arret_refuse_ou_processus_introuvable(self):
+        edge, _ = self.edge(code=recherche.PROCESSUS_INTROUVABLE)
+        with self.assertRaises(ProcessLookupError):
+            edge.demander_arret(42)
+        edge, _ = self.edge(code=1)
+        with self.assertRaises(PermissionError):
+            edge.demander_arret(42)
+
+    def test_navigateur_du_systeme(self):
+        with mock.patch.object(recherche.sys, "platform", "win32"):
+            with mock.patch.object(recherche, "trouver_edge", return_value=self.PROGRAMME):
+                navigateur = recherche.navigateur_du_systeme()
+                self.assertIsInstance(navigateur, EdgeWindows)
+                self.assertEqual(navigateur.programme, self.PROGRAMME)
+            with mock.patch.object(recherche, "trouver_edge", return_value=None):
+                self.assertIsNone(recherche.navigateur_du_systeme())
+        with mock.patch.object(recherche.sys, "platform", "darwin"):
+            self.assertIsInstance(recherche.navigateur_du_systeme(), ChromeMac)
+        with mock.patch.object(recherche.sys, "platform", "linux"):
+            self.assertIsNone(recherche.navigateur_du_systeme())
 
 
 if __name__ == "__main__":
