@@ -50,6 +50,17 @@ class TestApplication(unittest.TestCase):
         with socket.socket() as essai:
             essai.bind(("127.0.0.1", application.port))
 
+    def test_a_la_sonnerie_l_ecran_se_rallume_et_tavla_revient_devant(self):
+        devant = []
+        application = self.application(sonnerie=lambda: devant.append(True))
+        application.ecran.eteindre()
+        for appel in application.minuteurs.a_la_sonnerie:
+            appel()
+        self.assertTrue(application.ecran.etat()["allume"])
+        self.assertEqual(devant, [True])
+        # Le serveur seul (serveur.py) n'a pas de fenêtre à ramener : l'écran se rallume quand même.
+        self.assertEqual(len(self.application().minuteurs.a_la_sonnerie), 1)
+
     def test_port_deja_pris(self):
         premiere = self.application()
         with self.assertRaises(OSError):

@@ -338,7 +338,9 @@ button {
   bottom: 0;
   height: 170px;
   display: grid;
-  grid-template-columns: repeat(5, 1fr); /* Accueil, Courses, Radio, Chercher, Éteindre (D-043) */
+  /* Accueil, Courses, Radio, Minuteur, Chercher, Éteindre (D-043, D-049) : 200 px par case
+     en portrait, 320 px en paysage. */
+  grid-template-columns: repeat(6, 1fr);
   background: var(--barre);
   color: var(--barre-encre);
   z-index: 3;
@@ -1270,6 +1272,159 @@ button {
 .articles .discret { font-size: 28px; }
 .articles li.vide { display: block; min-height: 0; border: none; font-size: 34px; }
 
+/* --- Minuteurs (4o, D-048 à D-050) : la case de la barre, le panneau, la sonnerie ---
+   Référence : design/maquettes/minuteurs.css et minuteurs-saisie.css, design.md, "Minuteurs"
+   et "Minuteurs, suite : saisir le temps". Couleurs du guide seulement. Le jaune (--alerte)
+   sert aussi à la sonnerie : "attention". */
+
+/* La case : le temps prend la place de l'icône, le nom celle du mot. Le premier à sonner
+   est en haut. Le texte reste blanc. En portrait : le premier, et le nombre des autres. */
+.m-temps { font-size: 56px; font-weight: 600; line-height: 1; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.m-temps.en-heures { font-size: 48px; }
+.case:has(.m-temps) { gap: 4px; }
+.case .m-nom { display: flex; align-items: center; gap: 8px; padding: 0; white-space: nowrap; }
+.case .m-nom svg { font-size: 30px; stroke-width: 2.2; }
+.case .m-autres { font-size: 26px; padding: 0; }
+.case.serree { gap: 4px; }
+
+/* Plusieurs, en paysage : deux lignes "temps, nom", puis "+ 1 autre" (46 px alors). */
+.m-lignes { display: grid; grid-template-columns: auto auto; column-gap: 14px; row-gap: 6px; align-items: baseline; }
+.m-lignes b { font-size: 54px; font-weight: 600; line-height: 1.1; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.case .m-lignes span { padding: 0; font-size: 28px; text-align: left; white-space: nowrap; }
+.m-lignes:has(+ .m-autres) b { font-size: 46px; }
+
+/* "1 h 47" : les espaces insécables sont larges à côté de chiffres de même largeur. */
+.m-temps, .m-lignes b, .minuteurs .reste { word-spacing: -0.08em; }
+
+/* Le nom de station le plus long prend trois lignes dans 200 px : une icône plus petite. */
+.ecran:not(.paysage) .case:has(span.long) { gap: 6px; }
+.ecran:not(.paysage) .case:has(span.long) svg { font-size: 46px; }
+
+/* Le panneau : "Lancer tout de suite" (dix durées), "Ou saisir le temps", puis "En cours". */
+.panneau-minuteur h3 { font-size: 30px; font-weight: 600; color: var(--encre-2); line-height: 38px; }
+.panneau-minuteur h3.echec { display: flex; align-items: center; gap: 12px; color: var(--encre); }
+.panneau-minuteur h3.echec svg { font-size: 36px; color: var(--chaud); }
+.panneau-minuteur .nouveau,
+.panneau-minuteur .en-cours-zone { display: flex; flex-direction: column; min-width: 0; }
+
+/* Les durées toutes prêtes : des pilules avec leur unité ("5 min"), qui ne ressemblent pas
+   aux touches de chiffres. Un toucher lance. 30 px en paysage : "6 min 45" garde sa marge
+   dans 153 px (D-050). */
+.pretes { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; margin: 10px 0 26px; }
+.pretes button {
+  display: flex; align-items: center; justify-content: center; width: 100%;
+  height: 84px; border-radius: 999px; border: 2px solid var(--encre);
+  font-size: 30px; font-weight: 600; white-space: nowrap;
+}
+
+/* La saisie : les touches à gauche, le temps saisi et "Lancer" à droite. */
+.saisie-temps { display: grid; grid-template-columns: 408px minmax(0, 1fr); column-gap: 32px; margin-top: 10px; }
+.touches { display: grid; grid-template-columns: repeat(3, 1fr); grid-auto-rows: 96px; gap: 12px; }
+/* Même touche que le clavier des Courses. */
+.touches button {
+  display: flex; align-items: center; justify-content: center;
+  border-radius: var(--rayon); border: 2px solid var(--contour); background: var(--surface-forte);
+  font-size: 46px; font-weight: 400; font-variant-numeric: tabular-nums;
+}
+.touches .effacer { font-size: 30px; }
+.saisie-droite { display: grid; grid-template-rows: 1fr 1fr; gap: 12px; min-width: 0; }
+
+/* Le temps saisi : les chiffres tapés sont foncés, les zéros pas encore tapés en gris. */
+.temps-saisi {
+  display: flex; align-items: baseline; justify-content: center; align-self: center;
+  white-space: nowrap; font-weight: 600; color: var(--contour); font-variant-numeric: tabular-nums;
+}
+.temps-saisi span { font-size: 104px; line-height: 1; letter-spacing: -0.02em; }
+.temps-saisi i { font-size: 38px; font-style: normal; margin: 0 14px 0 6px; }
+.temps-saisi i:last-child { margin-right: 0; }
+.temps-saisi .tape { color: var(--encre); }
+.temps-saisi.avec-heures span { font-size: 72px; }
+.temps-saisi.avec-heures i { font-size: 32px; margin: 0 10px 0 4px; }
+.temps-saisi.avec-heures i:last-child { margin-right: 0; }
+
+/* "Lancer" répète le temps en clair : "Lancer, 1 min 30". Pâle sans temps. */
+.lancer-saisie {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+  border-radius: var(--rayon); background: var(--encre); color: var(--fond);
+  font-size: 48px; font-weight: 600; line-height: 1.15; white-space: nowrap;
+}
+.lancer-saisie small { font-size: 40px; font-weight: 500; }
+.lancer-saisie:disabled { opacity: 0.45; }
+
+/* Quatre minuteurs : tout pâlit et ne se touche plus, sauf "Effacer". */
+.plein .pretes button, .plein .touches button, .plein .temps-saisi { opacity: 0.45; }
+.pretes button:not(:disabled):active,
+.touches button:not(:disabled):active { background: var(--appui); }
+.lancer-saisie:not(:disabled):active { opacity: 0.85; }
+
+/* Portrait : durées de 88 px, deux moitiés égales, touches de 104 px. Avec quatre minuteurs,
+   le panneau tient dans les 1,630 px que la page lui laisse : ne rien agrandir. */
+.ecran:not(.paysage) .pretes button { height: 88px; font-size: 36px; }
+.ecran:not(.paysage) .saisie-temps { grid-template-columns: 1fr 1fr; }
+.ecran:not(.paysage) .touches { grid-auto-rows: 104px; }
+.ecran:not(.paysage) .temps-saisi span { font-size: 144px; }
+.ecran:not(.paysage) .temps-saisi i { font-size: 46px; }
+.ecran:not(.paysage) .temps-saisi.avec-heures span { font-size: 100px; }
+.ecran:not(.paysage) .temps-saisi.avec-heures i { font-size: 40px; }
+
+.minuteurs li {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; column-gap: 20px; align-items: center;
+  min-height: 116px; border-bottom: 2px solid var(--trait);
+}
+.minuteurs li:last-child { border-bottom: none; }
+.minuteurs .nom { font-size: 36px; font-weight: 600; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.minuteurs .fin { font-size: 28px; color: var(--encre-2); line-height: 1.2; white-space: nowrap; }
+.minuteurs .reste { font-size: 56px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.minuteurs .bouton-secondaire { justify-content: center; padding: 0 24px; }
+.minuteurs .arrete .nom { font-weight: 400; color: var(--encre-2); }
+.minuteurs .arrete .bouton-secondaire { grid-column: 3 / 5; }
+.aucun { padding-top: 14px; font-size: 32px; color: var(--encre-2); }
+.ecran:not(.paysage) .panneau-minuteur .panneau-fermer { margin-top: 26px; }
+
+/* La sonnerie : tout l'écran en jaune, par-dessus la vue et la barre. De haut en bas : la
+   durée et depuis quand, le nom, "+ 1 min" et "+ 5 min", puis "Arrêter". */
+.sonnerie {
+  position: absolute; inset: 0; z-index: 10;
+  display: flex; flex-direction: column; gap: 40px;
+  padding: 72px 56px 56px;
+  background: var(--alerte); color: var(--sur-alerte);
+}
+.finis { flex: 1; min-height: 0; display: grid; gap: 40px 120px; }
+.fini { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.fini .quoi-haut { display: flex; align-items: center; gap: 18px; font-size: 42px; font-weight: 500; }
+.fini .quoi-haut svg { font-size: 56px; }
+.fini .plat-nom { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fini .fini-a { white-space: nowrap; }
+.fini .fini-nom { font-size: 230px; font-weight: 700; line-height: 1.05; letter-spacing: -0.02em; white-space: nowrap; margin: 40px 0 14px -8px; }
+/* "Lancé à 18:37" : deux minuteurs de même durée se distinguent par lui. */
+.fini .fini-texte { font-size: 56px; font-weight: 500; line-height: 1.2; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.encore { display: flex; gap: 18px; margin-top: auto; }
+.encore button {
+  flex: 1; max-width: 397px; display: flex; align-items: center; justify-content: center;
+  height: 130px; border-radius: var(--rayon); border: 3px solid var(--sur-alerte); font-size: 44px; font-weight: 600;
+}
+.encore button:active { background: var(--sur-alerte); color: var(--alerte); }
+/* Toute la largeur, toujours au même endroit : une goutte d'eau ailleurs ne fait rien. */
+.arreter {
+  flex: none; display: flex; align-items: center; justify-content: center; width: 100%;
+  height: 220px; border-radius: var(--rayon); background: var(--sur-alerte); color: var(--alerte);
+  font-size: 84px; font-weight: 700;
+}
+.arreter:active { opacity: 0.85; }
+
+/* Deux ensemble : l'un sous l'autre en portrait (côte à côte en paysage, plus bas). */
+.finis.n2 .fini-nom { font-size: 170px; margin: 34px 0 10px -5px; }
+.finis.n2 .quoi-haut { font-size: 36px; }
+.finis.n2 .fini-texte { font-size: 46px; }
+.ecran:not(.paysage) .finis.n2 .fini + .fini { border-top: 3px solid var(--sur-alerte); padding-top: 40px; }
+
+/* Trois ou quatre : plus petits. Cas rare. */
+.finis.n3 .quoi-haut { font-size: 30px; }
+.finis.n3 .quoi-haut svg { font-size: 40px; }
+.finis.n3 .fini-nom { font-size: 100px; margin: 16px 0 4px -3px; }
+.finis.n3 .fini-texte { font-size: 36px; }
+.finis.n3 .encore button { height: 110px; font-size: 40px; }
+
 /* --- Écran éteint --- */
 
 .veille {
@@ -1648,3 +1803,19 @@ html[data-apparence="nuit"] .paysage .meteo-maintenant img { margin-left: 0; }
 .paysage .ingredients-liste { columns: 3; column-gap: 48px; }
 .paysage #panneau-ingredients .ingredients li { break-inside: avoid; font-size: 38px; padding: 15px 0; }
 .paysage #panneau-ingredients .groupe { break-inside: avoid; break-after: avoid; }
+
+/* --- Minuteurs (4o) : 84 px pour un seul temps dans la case, panneau en deux colonnes
+   (812 + 812 px), sonneries côte à côte. La saisie est réglée plus haut, avec le portrait. --- */
+
+.paysage .m-temps,
+.paysage .m-temps.en-heures { font-size: 84px; }
+.paysage .panneau-minuteur { display: grid; grid-template-columns: 812px 812px; column-gap: 120px; row-gap: 26px; }
+.paysage .panneau-minuteur > .poignee { grid-column: 1 / 3; justify-self: center; }
+.paysage .panneau-minuteur > .panneau-titre { grid-column: 1 / 3; }
+.paysage .panneau-minuteur .panneau-fermer { margin-top: auto; align-self: flex-end; width: 576px; }
+
+.paysage .sonnerie { padding: 72px 88px 56px; }
+.paysage .finis.n2,
+.paysage .finis.n3 { grid-template-columns: 1fr 1fr; }
+.paysage .finis.n2 .fini + .fini { position: relative; }
+.paysage .finis.n2 .fini + .fini::before { content: ""; position: absolute; left: -61px; top: 0; bottom: 0; width: 3px; background: var(--sur-alerte); }

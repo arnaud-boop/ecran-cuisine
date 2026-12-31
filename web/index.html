@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
   <title>Tavla</title>
   <link rel="stylesheet" href="/style.css">
+  <script src="/sons.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
 <body>
@@ -32,6 +33,8 @@
   <symbol id="i-web" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><ellipse cx="12" cy="12" rx="3.8" ry="8.5"/><path d="M3.5 12h17"/></symbol>
   <symbol id="i-question" viewBox="0 0 24 24"><path d="M5.5 4.5h13a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H12l-4.5 4v-4h-2a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2z"/><path d="M8.3 10.5h.1M12 10.5h.1M15.7 10.5h.1"/></symbol>
   <symbol id="i-fenetre" viewBox="0 0 24 24"><path d="M10 5.5H6a1.5 1.5 0 0 0-1.5 1.5v11A1.5 1.5 0 0 0 6 19.5h11a1.5 1.5 0 0 0 1.5-1.5v-4"/><path d="M14 4h6v6M20 4l-8.5 8.5"/></symbol>
+  <!-- Minuteurs (4o) : un chronomètre (design/maquettes/minuteurs.html). -->
+  <symbol id="i-minuteur" viewBox="0 0 24 24"><circle cx="12" cy="13.5" r="7.5"/><path d="M12 13.5V9.3"/><path d="M9.8 2.8h4.4M12 2.8V6"/><path d="m18.2 6.4 1.3 1.3"/></symbol>
 </svg>
 
 <!-- L'écran : 1200 x 1920 en portrait (1920 x 1200 en paysage), mis à l'échelle de la
@@ -211,7 +214,35 @@
       <li><button type="button" class="choix" id="quitter-non"><svg class="choix-icone"><use href="#i-retour"/></svg><span class="choix-nom">Annuler</span><span class="choix-type">Revenir à Tavla</span></button></li>
     </ul>
     <div class="aide">
+      <!-- Un minuteur tourne : quitter l'arrête (4o). -->
+      <p class="echec" id="quitter-minuteurs" hidden></p>
       <p id="quitter-aide">Pour rouvrir Tavla, touche son icône.</p>
+    </div>
+  </div>
+
+  <!-- Minuteurs (4o, D-048 à D-050) : lancés d'ici seulement, jamais depuis une recette. Une
+       durée toute prête lance en un toucher ; ou bien on saisit le temps, avec les secondes,
+       puis "Lancer". Les deux ferment le panneau. -->
+  <div class="panneau panneau-minuteur" id="panneau-minuteur" hidden>
+    <div class="poignee"></div>
+    <h2 class="panneau-titre">Minuteur</h2>
+    <div class="nouveau">
+      <h3 id="minuteur-consigne">Lancer tout de suite</h3>
+      <ul class="pretes" id="minuteur-pretes"></ul>
+      <h3>Ou saisir le temps</h3>
+      <div class="saisie-temps">
+        <div class="touches" id="minuteur-touches"></div>
+        <div class="saisie-droite">
+          <div class="temps-saisi" id="minuteur-saisi"></div>
+          <button type="button" class="lancer-saisie" id="minuteur-lancer">Lancer</button>
+        </div>
+      </div>
+    </div>
+    <div class="en-cours-zone">
+      <h3>En cours</h3>
+      <ul class="minuteurs" id="minuteur-liste"></ul>
+      <p class="aucun" id="minuteur-aucun">Aucun minuteur en cours.</p>
+      <button type="button" class="panneau-fermer" data-fermer-panneau>Fermer</button>
     </div>
   </div>
 
@@ -227,9 +258,17 @@
     <button type="button" class="case" data-case="accueil"><svg><use href="#i-accueil"/></svg><span>Accueil</span></button>
     <button type="button" class="case" data-case="courses"><svg><use href="#i-courses"/></svg><span>Courses</span></button>
     <button type="button" class="case" data-case="radio"><svg><use href="#i-radio"/></svg><span>Radio</span></button>
+    <button type="button" class="case" data-case="minuteur"><svg><use href="#i-minuteur"/></svg><span>Minuteur</span></button>
     <button type="button" class="case" data-case="chercher"><svg><use href="#i-chercher"/></svg><span>Chercher</span></button>
     <button type="button" class="case case-eteindre" data-case="eteindre"><svg><use href="#i-eteindre"/></svg><span>Éteindre</span></button>
   </nav>
+
+  <!-- Un minuteur sonne (4o) : tout l'écran en jaune, par-dessus la vue et la barre. Ensuite,
+       on retrouve la vue d'avant. "Arrêter" fait toute la largeur, toujours au même endroit. -->
+  <div class="sonnerie" id="sonnerie" role="alertdialog" aria-label="Minuteur fini" hidden>
+    <div class="finis" id="sonnerie-finis"></div>
+    <button type="button" class="arreter" id="sonnerie-arreter">Arrêter</button>
+  </div>
 </div>
 
 <!-- Le son de la radio : hors de l'écran, il continue quand la page revient à l'accueil. -->

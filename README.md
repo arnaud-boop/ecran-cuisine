@@ -13,9 +13,10 @@ météo ouvre son détail, un toucher sur les départs ouvre la vue Tram (5 dép
 sens, messages de perturbation, schéma de la ligne), un toucher sur le plat ouvre sa fiche, et le bouton "Menu de la
 semaine" ouvre le menu. Le bouton "Ajouter aux courses" ajoute un article à la
 prochaine liste de courses, "Radio" joue France Inter, FIP ou Mon petit France Inter
-en direct, "Chercher" ouvre DuckDuckGo ou Duck.ai dans une seconde fenêtre, et
-"Éteindre l'écran" met l'écran en veille (et arrête la radio). Tavla s'ouvre aussi comme
-une application, dans sa propre fenêtre (voir "L'application Tavla").
+en direct, "Minuteur" lance jusqu'à quatre minuteurs (voir "Minuteurs"), "Chercher" ouvre
+DuckDuckGo ou Duck.ai dans une seconde fenêtre, et "Éteindre l'écran" met l'écran en
+veille (et arrête la radio). Tavla s'ouvre aussi comme une application, dans sa propre
+fenêtre (voir "L'application Tavla").
 
 ## Lancer sur le Mac
 
@@ -60,11 +61,33 @@ sous Windows. Il faut le paquet pywebview, installé à part dans `local/python-
   session. Ni droits d'administrateur, ni réglage de Windows.
 - Pour quitter : la croix (Mac), Alt+F4 (Windows), ou un appui long de 2 secondes sur
   "Éteindre", puis "Quitter". Un toucher court éteint l'écran, comme avant. Tout
-  s'arrête : radio, recherche, serveur, fenêtre.
+  s'arrête : radio, recherche, minuteurs, serveur, fenêtre.
 - Un second lancement remet devant la fenêtre déjà ouverte. Si un autre programme tient
   le port, une petite fenêtre le dit.
 - Le journal est dans `local/tavla.log` (1 Mo au plus, l'ancien gardé une fois), et les
   réglages de la page (volume de la radio) dans `local/webview`.
+
+## Minuteurs
+
+La case "Minuteur" ouvre le panneau. Une durée toute prête (1, 2, 3, 4, 5, 6 min, 6 min 45,
+8, 10 ou 15 min) lance le minuteur en un toucher. Ou bien on saisit le temps sur les
+touches, avec les secondes, puis "Lancer" : les chiffres se rangent par la droite (1, 3, 0
+donne 1 min 30 ; 9, 0 donne 90 secondes), jusqu'à 9 h 59 min 59 s. Un minuteur s'appelle
+par sa durée ("1 min 30"), et "+ 1 min" change aussi son nom. Quatre minuteurs au plus, sans
+pause. La barre montre le temps qui reste. À la fin, tout l'écran devient jaune et sonne,
+avec l'heure du lancement : 3 minutes, puis un rappel chaque minute jusqu'à 15 minutes ;
+l'écran reste jaune jusqu'au toucher. La radio se tait pendant la sonnerie, l'écran éteint
+se rallume.
+
+- Le serveur garde l'heure de fin : recharger la page ne perd rien. Quitter Tavla arrête
+  les minuteurs.
+- Tant qu'un minuteur tourne, la veille automatique est bloquée (Windows : écran et
+  système ; Mac : `caffeinate`), et encore 16 minutes après la fin du dernier qui sonne.
+  Ensuite, si personne n'est venu, la veille revient à la normale : l'écran reste jaune
+  jusqu'au toucher. La veille demandée par le bouton d'alimentation n'est pas bloquée.
+- Le son est fabriqué dans la page (`web/sons.js`), sans fichier. Trois sons sont
+  proposés : les écouter sur `http://127.0.0.1:8765/sons.html`, et en choisir un autre
+  que le premier avec `?son=2` ou `?son=3` dans l'adresse de la page.
 
 ## Chercher : le web et Claude (une fois)
 

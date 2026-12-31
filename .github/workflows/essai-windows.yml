@@ -1,6 +1,7 @@
 # Essai réel sous Windows (4l) : Edge pour "Chercher", l'installateur (environnement et
-# raccourci), et la fenêtre de tavla.py. Lancé à la main (workflow_dispatch, une fois ce
-# fichier dans main), et pour une pull request qui touche ces fichiers.
+# raccourci), et la fenêtre de tavla.py. Depuis la 4o : le blocage de la veille. Lancé à la
+# main (workflow_dispatch, une fois ce fichier dans main), et pour une pull request qui
+# touche ces fichiers.
 # Droit de lire le dépôt seulement, aucun secret, actions de GitHub fixées par leur
 # empreinte de commit (la version est en commentaire).
 name: Essai sous Windows
@@ -10,6 +11,8 @@ on:
   pull_request:
     paths:
       - "ecran/recherche.py"
+      - "ecran/eveil.py"
+      - "ecran/minuteurs.py"
       - "ecran/application.py"
       - "ecran/serveur_web.py"
       - "tavla.py"
@@ -54,6 +57,9 @@ jobs:
 
       - name: Edge (lancement, instance, arrêt propre, profil gardé)
         run: python essais/essai_edge.py
+
+      - name: Veille de Windows (minuteurs, SetThreadExecutionState)
+        run: python essais/essai_eveil.py
 
       - name: Installateur (environnement Python et raccourci)
         env:
