@@ -1,7 +1,6 @@
-# Essai réel sous Windows (4l) : Edge pour "Chercher", l'installateur (environnement et
-# raccourci), et la fenêtre de tavla.py. Depuis la 4o : le blocage de la veille. Lancé à la
-# main (workflow_dispatch, une fois ce fichier dans main), et pour une pull request qui
-# touche ces fichiers.
+# Essai réel sous Windows (4l) : l'installateur (environnement et raccourci), la fenêtre de
+# tavla.py, et depuis la 4o le blocage de la veille. Lancé à la main (workflow_dispatch, une
+# fois ce fichier dans main), et pour une pull request qui touche ces fichiers.
 # Droit de lire le dépôt seulement, aucun secret, actions de GitHub fixées par leur
 # empreinte de commit (la version est en commentaire).
 name: Essai sous Windows
@@ -10,7 +9,6 @@ on:
   workflow_dispatch:
   pull_request:
     paths:
-      - "ecran/recherche.py"
       - "ecran/eveil.py"
       - "ecran/minuteurs.py"
       - "ecran/application.py"
@@ -42,21 +40,6 @@ jobs:
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
-
-      # Sur cette machine seulement : Edge ne reste pas actif après la croix, et ne montre
-      # pas ses pages de premier lancement. Pour le Legion Go, ce sera décidé plus tard.
-      - name: Stratégies d'Edge (machine de GitHub)
-        shell: pwsh
-        run: |
-          $cle = "HKCU:\Software\Policies\Microsoft\Edge"
-          New-Item -Path $cle -Force | Out-Null
-          New-ItemProperty -Path $cle -Name StartupBoostEnabled -Value 0 -PropertyType DWord -Force | Out-Null
-          New-ItemProperty -Path $cle -Name BackgroundModeEnabled -Value 0 -PropertyType DWord -Force | Out-Null
-          New-ItemProperty -Path $cle -Name HideFirstRunExperience -Value 1 -PropertyType DWord -Force | Out-Null
-          Get-ItemProperty -Path $cle | Format-List StartupBoostEnabled, BackgroundModeEnabled, HideFirstRunExperience
-
-      - name: Edge (lancement, instance, arrêt propre, profil gardé)
-        run: python essais/essai_edge.py
 
       - name: Veille de Windows (minuteurs, SetThreadExecutionState)
         run: python essais/essai_eveil.py

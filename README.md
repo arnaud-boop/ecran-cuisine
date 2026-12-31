@@ -13,9 +13,8 @@ météo ouvre son détail, un toucher sur les départs ouvre la vue Tram (5 dép
 sens, messages de perturbation, schéma de la ligne), un toucher sur le plat ouvre sa fiche, et le bouton "Menu de la
 semaine" ouvre le menu. Le bouton "Ajouter aux courses" ajoute un article à la
 prochaine liste de courses, "Radio" joue France Inter, FIP ou Mon petit France Inter
-en direct, "Minuteur" lance jusqu'à quatre minuteurs (voir "Minuteurs"), "Chercher" ouvre
-DuckDuckGo ou Duck.ai dans une seconde fenêtre, et "Éteindre l'écran" met l'écran en
-veille (et arrête la radio). Tavla s'ouvre aussi comme une application, dans sa propre
+en direct, "Minuteur" lance jusqu'à quatre minuteurs (voir "Minuteurs"), et "Éteindre
+l'écran" met l'écran en veille (et arrête la radio). Tavla s'ouvre aussi comme une application, dans sa propre
 fenêtre (voir "L'application Tavla").
 
 ## Lancer sur le Mac
@@ -61,7 +60,7 @@ sous Windows. Il faut le paquet pywebview, installé à part dans `local/python-
   session. Ni droits d'administrateur, ni réglage de Windows.
 - Pour quitter : la croix (Mac), Alt+F4 (Windows), ou un appui long de 2 secondes sur
   "Éteindre", puis "Quitter". Un toucher court éteint l'écran, comme avant. Tout
-  s'arrête : radio, recherche, minuteurs, serveur, fenêtre.
+  s'arrête : radio, minuteurs, serveur, fenêtre.
 - Un second lancement remet devant la fenêtre déjà ouverte. Si un autre programme tient
   le port, une petite fenêtre le dit.
 - Le journal est dans `local/tavla.log` (1 Mo au plus, l'ancien gardé une fois), et les
@@ -88,22 +87,6 @@ se rallume.
 - Le son est fabriqué dans la page (`web/sons.js`), sans fichier. Trois sons sont
   proposés : les écouter sur `http://127.0.0.1:8765/sons.html`, et en choisir un autre
   que le premier avec `?son=2` ou `?son=3` dans l'adresse de la page.
-
-## Chercher : le web et Claude (une fois)
-
-La case "Chercher" ouvre une seconde fenêtre de Google Chrome par-dessus Tavla, sur
-DuckDuckGo ("Le web") ou sur Duck.ai ("Claude"). Le serveur lance lui-même Chrome
-(`/Applications/Google Chrome.app`), avec un profil à part dans `local/navigateur`,
-ignoré par Git : il contient les cookies et les réglages des deux sites.
-
-- La fenêtre se ferme avec sa croix. Elle se ferme aussi seule 60 minutes après son
-  ouverture, quand on éteint l'écran, et quand le serveur s'arrête.
-- Sur le Mac, garder Tavla dans une fenêtre normale : en plein écran, macOS ouvre la
-  recherche sur un autre bureau.
-- Une fois, pour que "Claude" ouvre bien Claude : toucher "Chercher", puis "Claude", et
-  dans Duck.ai choisir "Settings & More > Settings > Default AI Model > Claude Haiku 5.5"
-  et désactiver "Chat History". Le réglage reste dans le profil.
-- Sous Windows, c'est Microsoft Edge, avec le même profil à part dans `local\navigateur`.
 
 ## Agenda Google (une fois)
 
@@ -150,8 +133,8 @@ fusion dans main (`.github/workflows/tests-windows.yml`).
 - `icone/` : l'icône de Tavla (ICO pour Windows, PNG pour le Mac).
 - `tests/` : tests `unittest`, sans accès au réseau et sans pywebview.
 - `essais/` : essais réels sous Windows, lancés par GitHub (`essai-windows.yml`).
-- `local/` : réglages, cache, journal, profil du navigateur et environnement Python de
-  l'application, propres à cette machine et ignorés par Git.
+- `local/` : réglages, cache, journal et environnement Python de l'application, propres à
+  cette machine et ignorés par Git.
 
 Le serveur écoute seulement sur 127.0.0.1 et garde la dernière prévision reçue, qui
 reste affichée si un service ne répond pas.

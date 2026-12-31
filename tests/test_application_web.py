@@ -58,11 +58,11 @@ class TestRoutesDeLApplication(unittest.TestCase):
         self.assertEqual((statut, json.loads(corps)), (200, {"ok": True}))
         self.assertTrue(self.quitte.wait(2))
 
-    def test_protegees_comme_chercher(self):
+    def test_protegees_comme_les_autres_actions(self):
         avant = len(self.devant)
         for chemin in ("/api/premier-plan", "/api/quitter"):
             with self.subTest(chemin=chemin):
-                self.assertEqual(self.demander(chemin, origine="https://duckduckgo.com")[0], 403)
+                self.assertEqual(self.demander(chemin, origine="https://site-pirate.invalid")[0], 403)
                 self.assertEqual(self.demander(chemin, hote="site-pirate.invalid")[0], 403)
                 self.assertEqual(self.demander(chemin, methode="GET")[0], 404)
         self.assertEqual(len(self.devant), avant)

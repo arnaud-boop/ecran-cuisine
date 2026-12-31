@@ -26,7 +26,6 @@ from .courses import ErreurCourses, ServiceCourses
 from .meteo import ServiceMeteo
 from .minuteurs import ServiceMinuteurs
 from .radio import stations_pour_la_page
-from .recherche import ServiceRecherche
 from .reglages import RACINE
 from .repas import FORME_SLUG, ServiceRepas
 from .soleil import Soleil
@@ -73,7 +72,6 @@ class ServeurEcran(ThreadingHTTPServer):
         ecran: Ecran,
         courses: ServiceCourses,
         soleil: Soleil | None = None,
-        recherche: ServiceRecherche | None = None,
         dossier_web: Path = DOSSIER_WEB,
         premier_plan: Callable[[], None] | None = None,
         quitter: Callable[[], None] | None = None,
@@ -86,7 +84,6 @@ class ServeurEcran(ThreadingHTTPServer):
         self.ecran = ecran
         self.courses = courses
         self.soleil = soleil
-        self.recherche = recherche
         # Dans l'application seulement (tavla.py) : remettre la fenêtre devant, et la fermer.
         self.premier_plan = premier_plan
         self.quitter = quitter
@@ -214,8 +211,8 @@ class Gestionnaire(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         """Actions de la page : éteindre et rallumer l'écran, ajouter et retirer un article,
-        ouvrir la fenêtre de recherche, les minuteurs, quitter l'application. Et pour un
-        second lancement de l'application : remettre la première fenêtre devant.
+        les minuteurs, quitter l'application. Et pour un second lancement de l'application :
+        remettre la première fenêtre devant.
 
         Une page d'un autre site, ouverte dans le même navigateur, pourrait envoyer un
         POST vers 127.0.0.1 : l'en-tête Origin, quand il est présent, doit être celui de
@@ -256,15 +253,6 @@ class Gestionnaire(BaseHTTPRequestHandler):
                 # La page garde l'article tapé et montre le message : rien n'est perdu.
                 resultat = {**self.server.courses.etat_pour_la_page(), "ok": False, "annonce": str(erreur)}
             self._envoyer_json(resultat)
-        elif chemin == "/api/chercher":
-            # La page envoie seulement "web" ou "claude" : les adresses sont dans le serveur.
-            if self.server.recherche is None:
-                self._envoyer_json({"ok": False, "etat": "echec", "message": "Recherche non disponible."})
-                return
-            try:
-                self._envoyer_json(self.server.recherche.ouvrir(donnees.get("choix")))
-            except ValueError:
-                self._envoyer_json({"ok": False, "erreur": "Choix inconnu."}, HTTPStatus.BAD_REQUEST)
         elif chemin.startswith("/api/minuteurs/") and self.server.minuteurs is not None:
             self._action_minuteur(chemin.removeprefix("/api/minuteurs/"), donnees)
         elif chemin == "/api/premier-plan" and self.server.premier_plan is not None:
