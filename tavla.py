@@ -107,10 +107,10 @@ def adresse(port: int, apparence: str | None = None) -> str:
 
 
 def options_de_fenetre(systeme: str, ecran: tuple[int, int] | None, sans_bord: bool = False) -> dict:
-    """Windows : plein écran sans bord, jamais au-dessus des autres fenêtres, pour que la
-    recherche (Edge) passe devant (D-045). Ailleurs : une fenêtre normale, avec sa croix, en
-    16:10 comme la page (1920 x 1200) ; ou, pour essayer, sans bord à la taille de l'écran.
-    Sans bord, la fenêtre ne se déplace pas au doigt (easy_drag)."""
+    """Windows : plein écran sans bord, jamais au-dessus des autres fenêtres, pour qu'une
+    autre application puisse passer devant (D-045). Ailleurs : une fenêtre normale, avec sa
+    croix, en 16:10 comme la page (1920 x 1200) ; ou, pour essayer, sans bord à la taille de
+    l'écran. Sans bord, la fenêtre ne se déplace pas au doigt (easy_drag)."""
     if systeme == "win32":
         return {"fullscreen": True, "frameless": True, "easy_drag": False, "on_top": False}
     largeur_ecran, hauteur_ecran = ecran or (1440, 900)
@@ -149,7 +149,8 @@ def identifiant_windows() -> None:
 def revenir_devant(window, par_dessus: bool = False) -> None:
     """Un second lancement : la fenêtre déjà ouverte revient devant.
 
-    Avec par_dessus (un minuteur sonne) : elle passe aussi devant la fenêtre de Chercher.
+    Avec par_dessus (un minuteur sonne) : elle passe aussi devant une autre application
+    ouverte par-dessus Tavla (par exemple un programme de Lenovo).
     Windows ne laisse pas un programme qui n'est pas au premier plan y passer : il fait
     seulement clignoter son icône. Une fenêtre mise un instant "au-dessus de tout" (TopMost),
     puis remise à la normale, reste quand même devant les autres."""
@@ -311,7 +312,7 @@ def main(argv: list[str] | None = None) -> int:
             fenetre[0].destroy()
 
     def a_la_sonnerie() -> None:
-        # Un minuteur sonne : Tavla passe devant la fenêtre de Chercher (4o).
+        # Un minuteur sonne : Tavla passe devant les autres fenêtres (4o).
         if fenetre:
             revenir_devant(fenetre[0], par_dessus=True)
             journal.info("Un minuteur sonne : Tavla passe devant.")

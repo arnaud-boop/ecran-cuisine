@@ -432,7 +432,7 @@ class TestRoutes(unittest.TestCase):
                 self.assertEqual(reponse, {"erreur": "Demande de minuteur invalide."})
 
     def test_protegees_comme_les_autres_actions(self):
-        statut, _ = self.demander("/api/minuteurs/lancer", {"secondes": 180}, origine="https://duckduckgo.com")
+        statut, _ = self.demander("/api/minuteurs/lancer", {"secondes": 180}, origine="https://site-pirate.invalid")
         self.assertEqual(statut, 403)
         self.assertEqual(self.minuteurs.etat()["minuteurs"], [])
 
@@ -471,9 +471,17 @@ class TestPage(unittest.TestCase):
                 self.assertNotIn(mot, self.app)
                 self.assertNotIn(mot, self.index)
 
-    def test_six_cases_dans_la_barre(self):
+    def test_cinq_cases_dans_la_barre(self):
+        # D-051 : "Chercher" est retiré.
         cases = re.findall(r'data-case="([a-z]+)"', self.index)
-        self.assertEqual(cases, ["accueil", "courses", "radio", "minuteur", "chercher", "eteindre"])
+        self.assertEqual(cases, ["accueil", "courses", "radio", "minuteur", "eteindre"])
+
+    def test_plus_rien_de_chercher_dans_la_page(self):
+        style = (RACINE / "web" / "style.css").read_text(encoding="utf-8")
+        for mot in ("chercher", "duckduckgo", "duck.ai", "i-web", "i-question", "i-fenetre"):
+            for nom, texte in (("app.js", self.app), ("index.html", self.index), ("style.css", style)):
+                with self.subTest(mot=mot, fichier=nom):
+                    self.assertNotIn(mot, texte.lower())
 
     def test_aucune_duree_lue_dans_les_recettes(self):
         # D-049 : les minuteurs sont séparés des recettes. La fiche et le pas à pas ne

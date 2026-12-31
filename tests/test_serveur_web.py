@@ -66,25 +66,13 @@ class FauxRepas:
         return {"titre": "Gratin d'essai", "temps": "1h10", "sections": []} if slug == "gratin-essai" else None
 
 
-class FausseRecherche:
-    def __init__(self) -> None:
-        self.choix: list[object] = []
-
-    def ouvrir(self, choix: object) -> dict:
-        if choix not in ("web", "claude"):
-            raise ValueError(choix)
-        self.choix.append(choix)
-        return {"ok": True, "etat": "ouvert", "fermeture_auto": True}
-
-
 class TestServeurWeb(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.ecran = Ecran(RetroeclairageSimule(), [])
         cls.courses = FauxCourses()
-        cls.recherche = FausseRecherche()
         cls.serveur = ServeurEcran(
-            0, FausseMeteo(), FauxTransports(), FauxRepas(), FauxAgenda(), cls.ecran, cls.courses, recherche=cls.recherche
+            0, FausseMeteo(), FauxTransports(), FauxRepas(), FauxAgenda(), cls.ecran, cls.courses
         )  # port 0 : un port libre au hasard
         cls.fil = threading.Thread(target=cls.serveur.serve_forever, daemon=True)
         cls.fil.start()
@@ -215,20 +203,12 @@ class TestServeurWeb(unittest.TestCase):
         origine = "https://site-pirate.invalid"
         self.assertEqual(self.get("/api/courses/ajouter", methode="POST", origine=origine, corps=b"{}")[0], 403)
 
-    def test_route_chercher(self):
-        # La page envoie seulement "web" ou "claude" ; une adresse n'est jamais acceptée.
-        statut, entetes, corps = self.get("/api/chercher", methode="POST", corps=b'{"choix": "web"}')
-        self.assertEqual((statut, entetes["Cache-Control"]), (200, "no-store"))
-        self.assertTrue(json.loads(corps)["ok"])
-        self.assertEqual(self.recherche.choix[-1], "web")
-        for corps in (b'{"choix": "https://site-pirate.invalid/"}', b'{"choix": "autre"}', b"{}"):
-            with self.subTest(corps=corps):
-                statut, _, reponse = self.get("/api/chercher", methode="POST", corps=corps)
-                self.assertEqual((statut, json.loads(reponse)["erreur"]), (400, "Choix inconnu."))
-        origine = "https://duckduckgo.com"  # la fenêtre de recherche elle-même
-        self.assertEqual(self.get("/api/chercher", methode="POST", origine=origine, corps=b'{"choix": "web"}')[0], 403)
-        self.assertEqual(self.get("/api/chercher")[0], 404)
-        self.assertEqual(self.recherche.choix, ["web"])
+    def test_plus_de_route_chercher(self):
+        # D-051 : "Chercher" et sa seconde fenêtre sont retirés, la route aussi.
+        self.assertEqual(self.get("/api/chercher", methode="POST", corps=b'{"choix": "web"}')[0], 404)
+        with self.assertRaises(TypeError):
+            ServeurEcran(0, FausseMeteo(), FauxTransports(), FauxRepas(), FauxAgenda(), self.ecran, self.courses,
+                         recherche=object())
 
     def test_route_tram(self):
         statut, entetes, corps = self.get("/api/tram")

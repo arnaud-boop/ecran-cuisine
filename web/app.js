@@ -111,6 +111,8 @@ const APPARENCE_FORCEE = ["jour", "nuit", "passage"].find(
 let soleil = null; // { auDebut, passages: [{ moment (ms), vers }] }
 let fonduVers = null;
 let finDuFondu = null;
+let fondu = null; // le fondu en cours : { vers, debut, duree, mur, perf }
+const DERIVE_FONDU_MS = 2000;
 
 function apparence() {
   return document.documentElement.dataset.apparence;
@@ -120,24 +122,54 @@ function changerApparence(nom) {
   document.documentElement.dataset.apparence = nom;
 }
 
-// Fondu vers une apparence. Il a commencé à "debut" (ms) et dure "duree" en tout : si on
-// le lance en retard, il ne fait que la fin du chemin.
+// Fondu vers une apparence. Il a commencé à "debut" (ms) et dure "duree" en tout. À tout
+// moment, les couleurs sont celles de l'heure qu'il est, même s'il est lancé en retard
+// (écran réveillé au milieu du fondu) : il repart des couleurs d'avant le fondu, le fond avec
+// un délai négatif (il commence là où il en serait), et les textes déjà basculés si l'heure
+// de la bascule est passée. Avant, le fond repartait du début et les textes basculaient tout
+// de suite : texte de nuit sur fond de jour, illisible jusqu'à la fin du fondu.
 function lancerFondu(vers, debut, duree) {
   const html = document.documentElement;
   const maintenant = Date.now();
   const reste = Math.max(1000, debut + duree - maintenant);
-  const retard = Math.max(0, debut + duree * BASCULE_DES_TEXTES - 500 - maintenant);
-  html.style.setProperty("--duree", `${reste}ms`);
-  html.style.setProperty("--retard", `${retard}ms`);
+  // Les couleurs d'avant le fondu, sans transition.
+  arreterLesTransitions();
+  html.classList.remove("fondu-lisible");
+  changerApparence(vers === "jour" ? "nuit" : "jour");
+  getComputedStyle(html).getPropertyValue("--fond");
+  html.style.setProperty("--duree", `${duree}ms`);
+  html.style.setProperty("--avance", `${-Math.max(0, maintenant - debut)}ms`);
+  html.style.setProperty("--retard", `${debut + duree * BASCULE_DES_TEXTES - 500 - maintenant}ms`);
   html.classList.add("fondu-lisible");
   getComputedStyle(html).getPropertyValue("--fond"); // le navigateur note les couleurs de départ
   changerApparence(vers);
   fonduVers = vers;
+  // L'heure de la machine et celle de la page, pour voir si le fondu a été suspendu.
+  fondu = { vers, debut, duree, mur: maintenant, perf: performance.now() };
   clearTimeout(finDuFondu);
-  finDuFondu = setTimeout(() => {
-    html.classList.remove("fondu-lisible");
-    fonduVers = null;
-  }, reste + 1500);
+  finDuFondu = setTimeout(terminerFondu, reste + 1500);
+}
+
+// Les couleurs vont tout de suite à leur valeur finale. Retirer la classe ne suffit pas :
+// Chrome laisse continuer une transition déjà partie (vu le 31/12/2026).
+function arreterLesTransitions() {
+  for (const animation of document.documentElement.getAnimations()) animation.cancel();
+}
+
+function terminerFondu() {
+  clearTimeout(finDuFondu);
+  arreterLesTransitions();
+  document.documentElement.classList.remove("fondu-lisible");
+  fonduVers = null;
+  fondu = null;
+}
+
+// Veille de la machine pendant un fondu : la page et ses transitions se sont arrêtées, mais
+// pas l'heure. Les couleurs sont alors restées en arrière.
+function fonduSuspendu() {
+  if (!fondu) return false;
+  const derive = Date.now() - fondu.mur - (performance.now() - fondu.perf);
+  return Math.abs(derive) > DERIVE_FONDU_MS;
 }
 
 // Apparence hors fondu : celle du dernier passage avant ce moment.
@@ -154,6 +186,12 @@ function passageEnCours(moment) {
 function suivreLeSoleil(auChargement) {
   if (!soleil || APPARENCE_FORCEE) return;
   const maintenant = Date.now();
+  // Fondu suspendu par une veille : repris là où il en serait, ou terminé s'il est fini.
+  if (fonduSuspendu()) {
+    const { vers, debut, duree } = fondu;
+    if (maintenant < debut + duree) lancerFondu(vers, debut, duree);
+    else terminerFondu();
+  }
   const passage = passageEnCours(maintenant);
   if (passage && auChargement) {
     // Page chargée pendant un fondu : directement l'apparence vers laquelle il va.
@@ -252,7 +290,6 @@ function mettreAJourBarre() {
     const nom = case_.dataset.case;
     let actif = false;
     if (nom === "radio") actif = navigation.panneau === "panneau-radio";
-    else if (nom === "chercher") actif = navigation.panneau === "panneau-chercher";
     else if (nom === "minuteur") actif = navigation.panneau === "panneau-minuteur";
     else if (nom === "eteindre") actif = navigation.panneau === "panneau-quitter";
     else if (nom === "accueil" || nom === "courses") actif = navigation.page === nom && !navigation.panneau;
@@ -1766,11 +1803,6 @@ document.querySelector('.case[data-case="minuteur"]').addEventListener("click", 
   else ouvrirMinuteur();
 });
 
-document.querySelector('.case[data-case="chercher"]').addEventListener("click", () => {
-  if (navigation.panneau === "panneau-chercher") fermerPanneau();
-  else ouvrirChercher();
-});
-
 // --- Quitter Tavla (D-045) : appui long de 2 s sur "Éteindre", dans l'application -------
 
 // Le serveur dit si la page est dans la fenêtre de Tavla (/api/ecran, voir
@@ -1887,7 +1919,7 @@ $("quitter-oui").addEventListener("click", (evenement) => {
 });
 
 // "Quitter" : la radio s'arrête, puis le serveur ferme la fenêtre, comme sa croix
-// (recherche, serveur, fenêtre).
+// (minuteurs, serveur, fenêtre).
 async function quitterTavla() {
   if (fermetureEnCours) return;
   fermetureEnCours = true;
@@ -1912,80 +1944,14 @@ async function quitterTavla() {
   relancerFermetureQuitter();
 }
 
-// Un texte de la barre sur plus de deux lignes à 30 px passe en 26 px (design.md, section 8,
-// "Bouton Chercher") : "Arrêter Mon petit France Inter" tient alors sur deux lignes.
+// Un texte de la barre sur plus de deux lignes à 30 px passe en 26 px (design.md, section 8) :
+// "Arrêter Mon petit France Inter" tient alors sur deux lignes.
 function ajusterCase(case_) {
   // Pas le nom ni "+ 1 autre" d'un minuteur, qui restent sur une ligne.
   const texte = case_.querySelector(":scope > span:not(.m-nom):not(.m-autres)");
   if (!texte) return;
   texte.classList.remove("long");
   if (texte.offsetHeight > parseFloat(getComputedStyle(texte).lineHeight) * 2 + 2) texte.classList.add("long");
-}
-
-// --- Chercher : le web ou Claude, dans une seconde fenêtre (D-043) ---------------------
-
-const AIDE_RETOUR = "Pour revenir à Tavla, ferme la fenêtre avec sa croix.";
-let ouvertureEnCours = false;
-
-function remettreChercher() {
-  for (const carte of document.querySelectorAll("#panneau-chercher .choix")) {
-    carte.classList.remove("en-cours", "en-attente");
-    carte.disabled = false;
-    if (carte.dataset.texte) carte.querySelector(".choix-type").textContent = carte.dataset.texte;
-  }
-  const aide = $("chercher-aide");
-  aide.classList.remove("echec");
-  aide.replaceChildren(document.createTextNode(AIDE_RETOUR));
-}
-
-function ouvrirChercher() {
-  if (!ouvertureEnCours) remettreChercher();
-  ouvrirPanneau("panneau-chercher");
-}
-
-// Un toucher sur une carte : elle devient pleine ("Ouverture…"), l'autre ne se touche plus.
-// Le serveur répond quand le navigateur est parti. Ouvert : le panneau se ferme derrière la
-// fenêtre. Pas ouvert : un message remplace la première ligne d'aide.
-async function chercher(carte) {
-  if (ouvertureEnCours) return;
-  ouvertureEnCours = true;
-  remettreChercher();
-  for (const autre of document.querySelectorAll("#panneau-chercher .choix")) {
-    if (autre === carte) continue;
-    autre.classList.add("en-attente");
-    autre.disabled = true;
-  }
-  const type = carte.querySelector(".choix-type");
-  carte.dataset.texte = carte.dataset.texte || type.textContent;
-  carte.classList.add("en-cours");
-  type.textContent = "Ouverture…";
-  let resultat = null;
-  try {
-    const reponse = await fetch("/api/chercher", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ choix: carte.dataset.choix }),
-    });
-    resultat = await reponse.json();
-  } catch (erreur) {
-    resultat = null; // serveur injoignable : c'est un échec
-  }
-  ouvertureEnCours = false;
-  if (resultat && resultat.ok) {
-    if (navigation.panneau === "panneau-chercher") fermerPanneau();
-    remettreChercher();
-  } else if (resultat && resultat.etat === "en-cours") {
-    remettreChercher(); // une autre ouverture était déjà partie
-  } else {
-    remettreChercher();
-    const aide = $("chercher-aide");
-    aide.classList.add("echec");
-    aide.replaceChildren(icone("i-alerte"), document.createTextNode("La fenêtre ne s'est pas ouverte. Réessaie."));
-  }
-}
-
-for (const carte of document.querySelectorAll("#panneau-chercher .choix")) {
-  carte.addEventListener("click", () => chercher(carte));
 }
 
 // --- Minuteurs (4o, D-048 à D-050) -----------------------------------------------------

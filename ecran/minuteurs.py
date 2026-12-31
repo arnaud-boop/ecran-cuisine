@@ -8,7 +8,7 @@ ne décale pas la sonnerie. Il garde aussi l'heure du lancement ("Lancé à" à 
 
 Un minuteur sonne quand son heure de fin est passée, et jusqu'à ce qu'on l'arrête. Un fil
 surveille les heures de fin : à la sonnerie, il appelle a_la_sonnerie (rallumer l'écran,
-ramener Tavla devant la fenêtre de Chercher), même si la page est cachée ou ralentie. Il
+ramener Tavla devant les autres fenêtres), même si la page est cachée ou ralentie. Il
 empêche aussi la veille automatique (eveil.py) tant qu'un minuteur tourne, et jusqu'à 16
 minutes après la fin du dernier qui sonne : le dernier rappel sonne à 15 minutes. Ensuite,
 si personne n'est venu, la veille revient à la normale (sur batterie, l'appareil ne reste

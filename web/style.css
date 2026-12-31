@@ -114,22 +114,24 @@ html[data-apparence="nuit"] {
 /* Fondu lent et lisible (D-039) : les fonds, les traits et les contours glissent de façon
    linéaire pendant --duree (30 minutes, de 15 minutes avant à 15 minutes après le lever
    ou le coucher) ; les textes et les icônes basculent en 1 seconde, à 55 % du fondu
-   (--retard). Le texte reste ainsi lisible pendant tout le passage. */
+   (--retard). Le texte reste ainsi lisible pendant tout le passage. Lancé en retard (écran
+   réveillé), le fondu commence là où il en serait : --avance est négatif, et --retard aussi
+   si la bascule des textes est passée (app.js, lancerFondu). */
 html.fondu-lisible {
   transition:
-    --fond var(--duree) linear,
-    --surface-forte var(--duree) linear,
-    --panneau var(--duree) linear,
-    --trait var(--duree) linear,
-    --trait-fort var(--duree) linear,
-    --contour var(--duree) linear,
-    --tram var(--duree) linear,
-    --alerte var(--duree) linear,
-    --barre var(--duree) linear,
-    --barre-actif var(--duree) linear,
-    --disque var(--duree) linear,
-    --voile var(--duree) linear,
-    --appui var(--duree) linear,
+    --fond var(--duree) linear var(--avance),
+    --surface-forte var(--duree) linear var(--avance),
+    --panneau var(--duree) linear var(--avance),
+    --trait var(--duree) linear var(--avance),
+    --trait-fort var(--duree) linear var(--avance),
+    --contour var(--duree) linear var(--avance),
+    --tram var(--duree) linear var(--avance),
+    --alerte var(--duree) linear var(--avance),
+    --barre var(--duree) linear var(--avance),
+    --barre-actif var(--duree) linear var(--avance),
+    --disque var(--duree) linear var(--avance),
+    --voile var(--duree) linear var(--avance),
+    --appui var(--duree) linear var(--avance),
     --encre 1s ease-in-out var(--retard),
     --encre-2 1s ease-in-out var(--retard),
     --sur-tram 1s ease-in-out var(--retard),
@@ -338,9 +340,9 @@ button {
   bottom: 0;
   height: 170px;
   display: grid;
-  /* Accueil, Courses, Radio, Minuteur, Chercher, Éteindre (D-043, D-049) : 200 px par case
-     en portrait, 320 px en paysage. */
-  grid-template-columns: repeat(6, 1fr);
+  /* Accueil, Courses, Radio, Minuteur, Éteindre (D-051) : 240 px par case en portrait,
+     384 px en paysage. */
+  grid-template-columns: repeat(5, 1fr);
   background: var(--barre);
   color: var(--barre-encre);
   z-index: 3;
@@ -672,14 +674,14 @@ button {
 
 .station.en-cours .station-type { color: inherit; font-weight: 600; }
 
-/* Chercher (D-043) : deux cartes, une aide, "Fermer". Mêmes mesures que les stations. */
+/* Cartes de choix (Quitter Tavla) : deux cartes et une aide. Mêmes mesures que les stations. */
 
 .choix-liste { display: flex; flex-direction: column; gap: 18px; }
 
 .choix {
   width: 100%;
   display: grid;
-  grid-template-columns: auto 1fr auto;
+  grid-template-columns: auto 1fr;
   grid-template-rows: auto auto;
   align-items: center;
   align-content: center;
@@ -694,11 +696,10 @@ button {
 .choix-icone { grid-row: 1 / 3; grid-column: 1; font-size: 76px; stroke-width: 1.8; }
 .choix-nom { grid-column: 2; font-size: 48px; font-weight: 600; line-height: 1.2; }
 .choix-type { grid-column: 2; font-size: 32px; color: var(--encre-2); }
-.choix-fenetre { grid-row: 1 / 3; grid-column: 3; font-size: 52px; color: var(--encre-2); }
 
 /* La carte touchée : pleine, comme la station en lecture. L'autre s'efface. */
 .choix.en-cours { background: var(--encre); border-color: var(--encre); color: var(--fond); }
-.choix.en-cours .choix-type, .choix.en-cours .choix-fenetre { color: inherit; }
+.choix.en-cours .choix-type { color: inherit; }
 .choix.en-attente { opacity: 0.45; }
 
 /* Deux lignes d'aide, toujours à la même place. Un échec remplace la première. */
@@ -1296,7 +1297,7 @@ button {
 /* "1 h 47" : les espaces insécables sont larges à côté de chiffres de même largeur. */
 .m-temps, .m-lignes b, .minuteurs .reste { word-spacing: -0.08em; }
 
-/* Le nom de station le plus long prend trois lignes dans 200 px : une icône plus petite. */
+/* Un nom de station long (texte en 26 px, deux lignes dans 240 px) : une icône plus petite. */
 .ecran:not(.paysage) .case:has(span.long) { gap: 6px; }
 .ecran:not(.paysage) .case:has(span.long) svg { font-size: 46px; }
 
@@ -1775,19 +1776,10 @@ html[data-apparence="nuit"] .paysage .meteo-maintenant img { margin-left: 0; }
 .paysage .volume { grid-column: 1; }
 .paysage #panneau-radio .panneau-fermer { grid-column: 2; }
 
-/* Chercher : les deux cartes côte à côte (860 px), l'aide et "Fermer" sur la même ligne,
-   comme la Radio (1048 + 576). */
-.paysage #panneau-chercher { display: grid; grid-template-columns: 1048px 576px; column-gap: 120px; row-gap: 26px; align-items: center; }
-.paysage #panneau-chercher > .poignee,
-.paysage #panneau-chercher > .panneau-titre,
-.paysage .choix-liste { grid-column: 1 / 3; }
-.paysage #panneau-chercher > .poignee { justify-self: center; }
-.paysage .choix-liste { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+/* Quitter Tavla : les deux cartes côte à côte (860 px), l'aide dessous, comme la Radio
+   (1048 + 576). */
+.paysage .choix-liste { grid-column: 1 / 3; display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
 .paysage .choix { min-height: 200px; }
-.paysage #panneau-chercher .aide { grid-column: 1; }
-.paysage #panneau-chercher .panneau-fermer { grid-column: 2; }
-
-/* Quitter Tavla : comme "Chercher", les deux cartes côte à côte, l'aide dessous. */
 .paysage #panneau-quitter { display: grid; grid-template-columns: 1048px 576px; column-gap: 120px; row-gap: 26px; align-items: center; }
 .paysage #panneau-quitter > .poignee,
 .paysage #panneau-quitter > .panneau-titre,
