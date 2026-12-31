@@ -24,6 +24,7 @@ from . import NOM_APPLICATION, VERSION
 from .agenda import ServiceAgenda
 from .courses import ErreurCourses, ServiceCourses
 from .meteo import ServiceMeteo
+from .minuteurs import ServiceMinuteurs
 from .radio import stations_pour_la_page
 from .recherche import ServiceRecherche
 from .reglages import RACINE
@@ -76,6 +77,7 @@ class ServeurEcran(ThreadingHTTPServer):
         dossier_web: Path = DOSSIER_WEB,
         premier_plan: Callable[[], None] | None = None,
         quitter: Callable[[], None] | None = None,
+        minuteurs: ServiceMinuteurs | None = None,
     ) -> None:
         self.meteo = meteo
         self.transports = transports
@@ -88,6 +90,7 @@ class ServeurEcran(ThreadingHTTPServer):
         # Dans l'application seulement (tavla.py) : remettre la fenêtre devant, et la fermer.
         self.premier_plan = premier_plan
         self.quitter = quitter
+        self.minuteurs = minuteurs
         self.dossier_web = dossier_web.resolve()
         super().__init__((ADRESSE, port), Gestionnaire)
 
@@ -175,6 +178,9 @@ class Gestionnaire(BaseHTTPRequestHandler):
             # "application" : la page est dans la fenêtre de Tavla, où l'on peut la quitter.
             self._envoyer_json({**self.server.ecran.etat(), "application": self.server.quitter is not None})
             return
+        if chemin == "/api/minuteurs" and self.server.minuteurs is not None:
+            self._envoyer_json(self.server.minuteurs.etat())
+            return
         if chemin == "/api/agenda":
             self._envoyer_json(self.server.agenda.etat_pour_la_page())
             return
@@ -208,8 +214,8 @@ class Gestionnaire(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         """Actions de la page : éteindre et rallumer l'écran, ajouter et retirer un article,
-        ouvrir la fenêtre de recherche, quitter l'application. Et pour un second lancement de
-        l'application : remettre la première fenêtre devant.
+        ouvrir la fenêtre de recherche, les minuteurs, quitter l'application. Et pour un
+        second lancement de l'application : remettre la première fenêtre devant.
 
         Une page d'un autre site, ouverte dans le même navigateur, pourrait envoyer un
         POST vers 127.0.0.1 : l'en-tête Origin, quand il est présent, doit être celui de
@@ -259,6 +265,8 @@ class Gestionnaire(BaseHTTPRequestHandler):
                 self._envoyer_json(self.server.recherche.ouvrir(donnees.get("choix")))
             except ValueError:
                 self._envoyer_json({"ok": False, "erreur": "Choix inconnu."}, HTTPStatus.BAD_REQUEST)
+        elif chemin.startswith("/api/minuteurs/") and self.server.minuteurs is not None:
+            self._action_minuteur(chemin.removeprefix("/api/minuteurs/"), donnees)
         elif chemin == "/api/premier-plan" and self.server.premier_plan is not None:
             self.server.premier_plan()
             self._envoyer_json({"ok": True})
@@ -268,6 +276,23 @@ class Gestionnaire(BaseHTTPRequestHandler):
             threading.Thread(target=self.server.quitter, name="quitter", daemon=True).start()
         else:
             self._envoyer_texte(HTTPStatus.NOT_FOUND, "Introuvable.")
+
+    def _action_minuteur(self, action: str, donnees: dict) -> None:
+        minuteurs = self.server.minuteurs
+        actions = {
+            "lancer": lambda: minuteurs.lancer(donnees.get("secondes")),
+            "ajouter": lambda: minuteurs.ajouter(donnees.get("id"), donnees.get("minutes")),
+            "arreter": lambda: minuteurs.arreter_minuteur(donnees.get("id")),
+            "remettre": lambda: minuteurs.remettre(donnees.get("id")),
+            "arreter-sonnerie": lambda: minuteurs.arreter_sonnerie(donnees.get("ids")),
+        }
+        if action not in actions:
+            self._envoyer_texte(HTTPStatus.NOT_FOUND, "Introuvable.")
+            return
+        try:
+            self._envoyer_json(actions[action]())
+        except ValueError:
+            self._envoyer_json({"erreur": "Demande de minuteur invalide."}, HTTPStatus.BAD_REQUEST)
 
     def _hote_autorise(self) -> bool:
         hote = (self.headers.get("Host") or "").strip().lower()

@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="fr" data-apparence="jour">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tavla : les sons des minuteurs</title>
+  <!-- Pour choisir le son de la sonnerie (4o, D-049) : les trois sons de sons.js, joués comme
+       dans Tavla. Ouvrir http://127.0.0.1:<port>/sons.html pendant que Tavla tourne. -->
+  <link rel="stylesheet" href="/style.css">
+  <style>
+    html, body { overflow: auto; }
+    main { max-width: 900px; margin: 0 auto; padding: 48px 32px; font-size: 30px; line-height: 1.35; }
+    h1 { font-size: 52px; font-weight: 600; margin-bottom: 18px; }
+    main > p { color: var(--encre-2); margin-bottom: 32px; }
+    li { display: flex; align-items: center; gap: 24px; padding: 22px 0; border-bottom: 2px solid var(--trait); }
+    li div { flex: 1; }
+    li b { display: block; font-size: 40px; font-weight: 600; }
+    li span { color: var(--encre-2); }
+    .arret { margin-top: 32px; }
+  </style>
+  <script src="/sons.js" defer></script>
+</head>
+<body>
+<main>
+  <h1>Sons des minuteurs</h1>
+  <p>"Écouter" joue le début de la sonnerie (8 secondes), puis un rappel, comme après les
+    3 premières minutes. Le volume est celui de l'appareil. Dans Tavla, ?son=2 ou ?son=3 dans
+    l'adresse choisit un autre son que le premier.</p>
+  <ul id="sons"></ul>
+  <button type="button" class="bouton-principal arret" id="arret">Arrêter le son</button>
+</main>
+<script>
+  "use strict";
+  const ESSAI_S = 8;
+  const PAUSE_S = 1.5;
+  let contexte = null;
+  let bus = null;
+
+  function arreter() {
+    if (bus) bus.disconnect();
+    bus = null;
+  }
+
+  function ecouter(numero) {
+    contexte = contexte || new (window.AudioContext || window.webkitAudioContext)();
+    contexte.resume();
+    arreter();
+    const son = fabriquerSon(contexte, numero);
+    bus = contexte.createGain();
+    bus.gain.value = 0.8; // comme VOLUME_SONNERIE dans app.js
+    bus.connect(contexte.destination);
+    const debut = contexte.currentTime + 0.05;
+    const motif = contexte.createBufferSource();
+    motif.buffer = son.motif;
+    motif.loop = true;
+    motif.connect(bus);
+    motif.start(debut);
+    motif.stop(debut + ESSAI_S);
+    const rappel = contexte.createBufferSource();
+    rappel.buffer = son.rappel;
+    rappel.connect(bus);
+    rappel.start(debut + ESSAI_S + PAUSE_S);
+  }
+
+  document.addEventListener("DOMContentLoaded", () => {
+    document.getElementById("sons").replaceChildren(...SONS_MINUTEUR.map((son, rang) => {
+      const li = document.createElement("li");
+      const texte = document.createElement("div");
+      const nom = document.createElement("b");
+      nom.textContent = `${rang + 1}. ${son.nom}`;
+      const description = document.createElement("span");
+      description.textContent = son.description;
+      texte.append(nom, description);
+      const bouton = document.createElement("button");
+      bouton.type = "button";
+      bouton.className = "bouton-secondaire";
+      bouton.textContent = "Écouter";
+      bouton.addEventListener("click", () => ecouter(rang + 1));
+      li.append(texte, bouton);
+      return li;
+    }));
+    document.getElementById("arret").addEventListener("click", arreter);
+  });
+</script>
+</body>
+</html>

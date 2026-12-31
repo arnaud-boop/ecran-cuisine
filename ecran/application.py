@@ -12,7 +12,9 @@ from pathlib import Path
 
 from .agenda import ServiceAgenda
 from .courses import ServiceCourses
+from .eveil import eveil_du_systeme
 from .meteo import ServiceMeteo
+from .minuteurs import ServiceMinuteurs
 from .recherche import ServiceRecherche, navigateur_du_systeme
 from .reglages import DOSSIER_LOCAL, Reglages
 from .repas import ServiceRepas
@@ -31,6 +33,7 @@ class Application:
         premier_plan: Callable[[], None] | None = None,
         quitter: Callable[[], None] | None = None,
         dossier_local: Path = DOSSIER_LOCAL,
+        sonnerie: Callable[[], None] | None = None,
     ) -> None:
         self.meteo = ServiceMeteo(reglages.meteo, fichier_cache=reglages.dossier_cache / "meteo.json")
         self.transports = ServiceTransports(reglages.transports)
@@ -44,9 +47,12 @@ class Application:
         self.courses = ServiceCourses(reglages.courses)
         # Jour et nuit selon le soleil (D-038), au point de la météo.
         self.soleil = Soleil(reglages.meteo.latitude, reglages.meteo.longitude)
+        # Minuteurs (4o) : à la sonnerie, l'écran se rallume et, dans l'application, Tavla
+        # passe devant la fenêtre de Chercher (sonnerie). La veille attend (minuteurs.py).
+        self.minuteurs = ServiceMinuteurs(eveil_du_systeme(), [self.ecran.allumer] + ([sonnerie] if sonnerie else []))
         self.serveur = ServeurEcran(
             reglages.port, self.meteo, self.transports, self.repas, self.agenda, self.ecran, self.courses,
-            self.soleil, self.recherche, premier_plan=premier_plan, quitter=quitter,
+            self.soleil, self.recherche, premier_plan=premier_plan, quitter=quitter, minuteurs=self.minuteurs,
         )
         self._verrou = threading.Lock()
         self._arretee = False
@@ -66,6 +72,7 @@ class Application:
         for service in (self.meteo, self.transports, self.repas, self.agenda, self.courses):
             service.demarrer()
         self.recherche.demarrer()
+        self.minuteurs.demarrer()
         if en_fond:
             self._fil = threading.Thread(target=self.serveur.serve_forever, name="serveur", daemon=True)
             self._fil.start()
@@ -85,4 +92,5 @@ class Application:
                 self.serveur.shutdown()
             for service in (self.meteo, self.transports, self.repas, self.agenda, self.courses):
                 service.arreter()
+            self.minuteurs.arreter()  # la veille revient à la normale
             self.serveur.server_close()

@@ -253,6 +253,7 @@ function mettreAJourBarre() {
     let actif = false;
     if (nom === "radio") actif = navigation.panneau === "panneau-radio";
     else if (nom === "chercher") actif = navigation.panneau === "panneau-chercher";
+    else if (nom === "minuteur") actif = navigation.panneau === "panneau-minuteur";
     else if (nom === "eteindre") actif = navigation.panneau === "panneau-quitter";
     else if (nom === "accueil" || nom === "courses") actif = navigation.page === nom && !navigation.panneau;
     case_.classList.toggle("actif", actif);
@@ -291,6 +292,8 @@ function afficherHorloge() {
   // La même heure dans le bloc de retour en haut des vues.
   for (const heure of document.querySelectorAll(".heure-retour")) heure.textContent = $("heure").textContent;
   $("date").textContent = majuscule(formatDate.format(maintenant));
+  // Le temps qui reste des minuteurs avance avec l'horloge.
+  afficherMinuteurs();
   setTimeout(afficherHorloge, 1000 - maintenant.getMilliseconds() + 10);
 }
 
@@ -1757,6 +1760,12 @@ document.querySelector('.case[data-case="radio"]').addEventListener("click", () 
   else ouvrirPanneau("panneau-radio");
 });
 
+// La case des minuteurs ouvre le panneau. Elle n'arrête rien, au contraire de la case Radio.
+document.querySelector('.case[data-case="minuteur"]').addEventListener("click", () => {
+  if (navigation.panneau === "panneau-minuteur") fermerPanneau();
+  else ouvrirMinuteur();
+});
+
 document.querySelector('.case[data-case="chercher"]').addEventListener("click", () => {
   if (navigation.panneau === "panneau-chercher") fermerPanneau();
   else ouvrirChercher();
@@ -1820,7 +1829,7 @@ function remettreQuitter() {
   fermetureEnCours = false;
   const oui = $("quitter-oui");
   oui.classList.remove("en-cours");
-  oui.querySelector(".choix-type").textContent = "Fermer Tavla sur cet écran";
+  oui.querySelector(".choix-type").textContent = texteQuitterOui();
   const non = $("quitter-non");
   non.classList.remove("en-attente");
   non.disabled = false;
@@ -1833,7 +1842,27 @@ function ouvrirQuitter() {
   remettreQuitter();
   doigtPoseDansQuitter = false;
   ouvrirPanneau("panneau-quitter");
+  afficherQuitterMinuteurs();
   relancerFermetureQuitter();
+}
+
+// Un minuteur tourne : quitter l'arrête, et le panneau le dit (4o).
+function texteQuitterOui() {
+  return minuteursEnCours().length > 0 ? "Fermer Tavla et arrêter les minuteurs" : "Fermer Tavla sur cet écran";
+}
+
+function afficherQuitterMinuteurs() {
+  const nombre = minuteursEnCours().length;
+  const ligne = $("quitter-minuteurs");
+  ligne.hidden = nombre === 0;
+  const texte = nombre === 1
+    ? "1 minuteur tourne : il ne sonnera pas si tu quittes."
+    : `${nombre} minuteurs tournent : ils ne sonneront pas si tu quittes.`;
+  if (nombre > 0 && ligne.dataset.texte !== texte) {
+    ligne.dataset.texte = texte;
+    ligne.replaceChildren(icone("i-alerte"), document.createTextNode(texte));
+  }
+  if (!fermetureEnCours) $("quitter-oui").querySelector(".choix-type").textContent = texteQuitterOui();
 }
 
 // Le panneau se ferme seul après 30 secondes sans toucher.
@@ -1886,7 +1915,8 @@ async function quitterTavla() {
 // Un texte de la barre sur plus de deux lignes à 30 px passe en 26 px (design.md, section 8,
 // "Bouton Chercher") : "Arrêter Mon petit France Inter" tient alors sur deux lignes.
 function ajusterCase(case_) {
-  const texte = case_.querySelector("span");
+  // Pas le nom ni "+ 1 autre" d'un minuteur, qui restent sur une ligne.
+  const texte = case_.querySelector(":scope > span:not(.m-nom):not(.m-autres)");
   if (!texte) return;
   texte.classList.remove("long");
   if (texte.offsetHeight > parseFloat(getComputedStyle(texte).lineHeight) * 2 + 2) texte.classList.add("long");
@@ -1957,6 +1987,529 @@ async function chercher(carte) {
 for (const carte of document.querySelectorAll("#panneau-chercher .choix")) {
   carte.addEventListener("click", () => chercher(carte));
 }
+
+// --- Minuteurs (4o, D-048 à D-050) -----------------------------------------------------
+
+// Lancés depuis la case "Minuteur" de la barre, jamais depuis une recette : une durée toute
+// prête, ou un temps saisi avec les secondes. Sans nom : un minuteur s'appelle par sa durée.
+// Le serveur garde l'heure de fin de chacun (/api/minuteurs) : recharger la page ne perd
+// rien. La page compte le temps qui reste avec sa propre horloge, recalée sur celle du
+// serveur. Un minuteur sonne quand son heure de fin est passée : tout l'écran devient jaune,
+// jusqu'au toucher.
+const DUREES_PRETES = [60, 120, 180, 240, 300, 360, 405, 480, 600, 900]; // en secondes (D-050)
+const TOUCHES_SAISIE = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "00", "0", "Effacer"];
+const CHIFFRES_AU_PLUS = 5; // H MM SS : 9 h 99 min 99 s au plus, comme le serveur
+const MINUTEURS_AU_PLUS = 4;
+const RELECTURE_MINUTEURS_MS = 5 * 1000;
+const SONNERIE_SANS_TOUCHER_MS = 500; // le doigt qui touchait autre chose n'arrête rien
+const CONSIGNE_PRETES = "Lancer tout de suite";
+const MESSAGE_PLEIN = "Quatre minuteurs au plus : arrêtes-en un d'abord.";
+const MESSAGE_INJOIGNABLE = "Serveur local injoignable : rien n'a changé. Réessaie.";
+
+const minuteurs = {
+  liste: [], // du premier au dernier à sonner : { id, nom, fin, debut (ms), sonne }
+  arretes: [], // "Remettre" : { id, nom, fin, jusqua (ms) }
+  ecart: 0, // heure du serveur moins heure de la page, en ms
+  chiffres: "", // le temps saisi, chiffre par chiffre : "130" pour 1 min 30
+  message: "", // erreur montrée à la place de "Lancer tout de suite"
+  file: Promise.resolve(), // les actions partent l'une après l'autre
+  changements: 0, // une lecture partie avant une action ne compte pas
+  lancement: false, // un second toucher sur une durée ne lance pas un second minuteur
+  cles: {}, // ce qui est dessiné, par zone : on ne redessine que ce qui a changé
+};
+
+const sonnerie = {
+  ids: [], // ceux qui sonnent à l'écran, dans l'ordre
+  sansToucherJusqua: 0,
+  doigtPose: false, // un doigt s'est posé sur l'écran jaune après les 500 ms
+};
+
+function maintenantServeur() {
+  return Date.now() + minuteurs.ecart;
+}
+
+// Le nom d'un minuteur, comme le serveur : "45 s", "1 min 30", "12 min", "1 h 45". À partir
+// d'une heure, les secondes ne s'écrivent que sur "Lancer" (complet) : "1 h 45 min 30".
+function libelleDuree(secondes, complet = false) {
+  const heures = Math.floor(secondes / 3600);
+  const minutes = Math.floor((secondes % 3600) / 60);
+  const reste = secondes % 60;
+  const deux = (n) => String(n).padStart(2, "0");
+  if (heures) {
+    if (complet && reste) return `${heures}\u00a0h\u00a0${deux(minutes)}\u00a0min\u00a0${deux(reste)}`;
+    return `${heures}\u00a0h${minutes ? `\u00a0${deux(minutes)}` : ""}`;
+  }
+  if (minutes) return `${minutes}\u00a0min${reste ? `\u00a0${deux(reste)}` : ""}`;
+  return `${reste}\u00a0s`;
+}
+
+// Les chiffres se rangent par la droite : secondes, puis minutes, puis heures. "130" donne
+// 1 min 30 ; "90" donne 90 secondes, soit 1 min 30 aussi.
+function secondesSaisies(chiffres = minuteurs.chiffres) {
+  const x = chiffres.padStart(CHIFFRES_AU_PLUS, "0");
+  return Number(x[0]) * 3600 + Number(x.slice(1, 3)) * 60 + Number(x.slice(3));
+}
+
+// Un 0 ou 00 en premier ne fait rien ; un sixième chiffre non plus. "Effacer" enlève le
+// dernier. Deux touchers rapides sur la même touche comptent deux fois.
+function taper(touche) {
+  if (touche === "Effacer") {
+    minuteurs.chiffres = minuteurs.chiffres.slice(0, -1);
+  } else if (minuteurs.liste.length < MINUTEURS_AU_PLUS) {
+    const chiffres = (minuteurs.chiffres + touche).replace(/^0+/, "");
+    if (chiffres.length <= CHIFFRES_AU_PLUS) minuteurs.chiffres = chiffres;
+  }
+  afficherMinuteurs();
+}
+
+// "5:12", sans zéro devant ; "1 h 47" à partir d'une heure.
+function texteReste(ms) {
+  const secondes = Math.max(0, Math.ceil(ms / 1000));
+  if (secondes >= 3600) {
+    return `${Math.floor(secondes / 3600)}\u00a0h\u00a0${String(Math.floor((secondes % 3600) / 60)).padStart(2, "0")}`;
+  }
+  return `${Math.floor(secondes / 60)}:${String(secondes % 60).padStart(2, "0")}`;
+}
+
+function minuteursEnCours(maintenant = maintenantServeur()) {
+  return minuteurs.liste.filter((m) => m.fin > maintenant);
+}
+
+function minuteursQuiSonnent(maintenant = maintenantServeur()) {
+  return minuteurs.liste.filter((m) => m.fin <= maintenant);
+}
+
+function recevoirMinuteurs(etat, envoyeA) {
+  // Même machine en général : l'écart reste près de zéro.
+  minuteurs.ecart = etat.maintenant - (envoyeA + Date.now()) / 2;
+  minuteurs.liste = etat.minuteurs;
+  minuteurs.arretes = etat.arretes;
+  afficherMinuteurs();
+}
+
+async function chargerMinuteurs() {
+  const changements = minuteurs.changements;
+  const envoyeA = Date.now();
+  try {
+    const reponse = await fetch("/api/minuteurs", { cache: "no-store" });
+    if (!reponse.ok) throw new Error(`HTTP ${reponse.status}`);
+    const etat = await reponse.json();
+    if (minuteurs.changements === changements) recevoirMinuteurs(etat, envoyeA);
+  } catch (erreur) {
+    // Serveur injoignable : les minuteurs connus continuent de compter.
+  }
+}
+
+function envoyerMinuteur(action, donnees) {
+  minuteurs.changements += 1;
+  const envoi = minuteurs.file.then(() => envoyerMaintenant(action, donnees));
+  minuteurs.file = envoi;
+  return envoi;
+}
+
+async function envoyerMaintenant(action, donnees) {
+  const envoyeA = Date.now();
+  try {
+    const reponse = await fetch(`/api/minuteurs/${action}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(donnees),
+    });
+    if (!reponse.ok) throw new Error(`HTTP ${reponse.status}`);
+    const etat = await reponse.json();
+    minuteurs.changements += 1;
+    minuteurs.message = etat.ok ? "" : etat.message || "";
+    recevoirMinuteurs(etat, envoyeA);
+    return etat;
+  } catch (erreur) {
+    minuteurs.message = MESSAGE_INJOIGNABLE;
+    afficherMinuteurs();
+    return null;
+  }
+}
+
+// Une durée toute prête, ou "Lancer" : le minuteur part et le panneau se ferme. Un second
+// toucher pendant l'envoi ne lance pas un second minuteur.
+async function lancerMinuteur(secondes) {
+  if (minuteurs.lancement || !secondes) return;
+  minuteurs.lancement = true;
+  try {
+    const etat = await envoyerMinuteur("lancer", { secondes });
+    if (etat && etat.ok) {
+      minuteurs.chiffres = "";
+      if (navigation.panneau === "panneau-minuteur") fermerPanneau();
+    }
+  } finally {
+    minuteurs.lancement = false;
+  }
+}
+
+// À chaque ouverture, la saisie est vide.
+function ouvrirMinuteur() {
+  minuteurs.chiffres = "";
+  minuteurs.message = "";
+  ouvrirPanneau("panneau-minuteur");
+  afficherMinuteurs();
+}
+
+// --- La case de la barre : le temps qui reste, en grand ---
+
+function afficherCaseMinuteur(enCours, maintenant) {
+  const case_ = document.querySelector('.case[data-case="minuteur"]');
+  const nombre = enCours.length;
+  const lignes = PAYSAGE && nombre > 1; // en paysage : deux lignes "temps, nom"
+  const cle = JSON.stringify([lignes, enCours.slice(0, lignes ? 2 : 1).map((m) => [m.id, m.nom]), nombre]);
+  if (minuteurs.cles.case !== cle) {
+    minuteurs.cles.case = cle;
+    const autres = (n) => element("span", "m-autres", `+ ${n} ${n === 1 ? "autre" : "autres"}`);
+    if (nombre === 0) {
+      case_.replaceChildren(icone("i-minuteur"), element("span", null, "Minuteur"));
+    } else if (lignes) {
+      const grille = element("div", "m-lignes");
+      for (const m of enCours.slice(0, 2)) grille.append(element("b", "m-reste"), element("span", null, m.nom));
+      case_.replaceChildren(grille, ...(nombre > 2 ? [autres(nombre - 2)] : []));
+    } else {
+      const nom = element("span", "m-nom");
+      nom.append(icone("i-minuteur"), document.createTextNode(insecables(enCours[0].nom)));
+      case_.replaceChildren(element("b", "m-temps m-reste"), nom, ...(nombre > 1 ? [autres(nombre - 1)] : []));
+    }
+    case_.classList.toggle("serree", nombre > 1);
+    ajusterCase(case_);
+  }
+  case_.querySelectorAll(".m-reste").forEach((temps, rang) => {
+    temps.textContent = texteReste(enCours[rang].fin - maintenant);
+    temps.classList.toggle("en-heures", temps.textContent.includes("h"));
+  });
+}
+
+// --- Le panneau : les durées toutes prêtes, la saisie, la liste "En cours" ---
+
+// Construit une fois : les touches ne sont jamais redessinées sous le doigt.
+function construirePanneauMinuteur() {
+  $("minuteur-pretes").replaceChildren(
+    ...DUREES_PRETES.map((secondes) => {
+      const li = element("li");
+      li.append(bouton(null, libelleDuree(secondes), () => lancerMinuteur(secondes)));
+      return li;
+    }),
+  );
+  $("minuteur-touches").replaceChildren(
+    ...TOUCHES_SAISIE.map((touche) => {
+      const choix = bouton(touche === "Effacer" ? "effacer" : null, touche, () => taper(touche));
+      choix.dataset.touche = touche;
+      return choix;
+    }),
+  );
+  $("minuteur-lancer").addEventListener("click", () => lancerMinuteur(secondesSaisies()));
+}
+
+// Le temps saisi, en grand, avec ses unités : les chiffres tapés sont foncés, les zéros pas
+// encore tapés sont gris. "Lancer" le répète en clair, et reste pâle sans temps.
+function afficherSaisie(plein) {
+  const chiffres = minuteurs.chiffres;
+  const cle = `${chiffres}|${plein}`;
+  if (minuteurs.cles.saisie === cle) return;
+  minuteurs.cles.saisie = cle;
+  const n = chiffres.length;
+  const x = chiffres.padStart(CHIFFRES_AU_PLUS, "0");
+  // Un chiffre est foncé s'il a été tapé : son rang est compté depuis la droite.
+  const chiffresDe = (texte, rangDroite) =>
+    [...texte].map((chiffre, i) => element("span", rangDroite + texte.length - i <= n ? "tape" : null, chiffre));
+  const unite = (mot, rang) => element("i", n >= rang ? "tape" : null, mot);
+  const saisi = $("minuteur-saisi");
+  saisi.classList.toggle("avec-heures", n > 4);
+  saisi.replaceChildren(
+    ...(n > 4 ? [...chiffresDe(x[0], 4), unite("h", 5)] : []),
+    ...chiffresDe(n >= 4 ? x.slice(1, 3) : x.slice(2, 3), 2),
+    unite("min", 3),
+    ...chiffresDe(x.slice(3), 0),
+    unite("s", 1),
+  );
+  const secondes = secondesSaisies(chiffres);
+  const lancer = $("minuteur-lancer");
+  lancer.classList.toggle("vide", secondes === 0);
+  lancer.disabled = secondes === 0 || plein;
+  lancer.replaceChildren(document.createTextNode("Lancer"), ...(secondes ? [element("small", null, libelleDuree(secondes, true))] : []));
+}
+
+function ligneMinuteur(m) {
+  const ligne = element("li");
+  const texte = element("div");
+  texte.append(element("div", "nom", m.nom), element("div", "fin"));
+  ligne.append(
+    texte,
+    element("span", "reste"),
+    bouton("bouton-secondaire", "+ 1 min", () => envoyerMinuteur("ajouter", { id: m.id, minutes: 1 })),
+    bouton("bouton-secondaire", "Arrêter", () => envoyerMinuteur("arreter", { id: m.id })),
+  );
+  return ligne;
+}
+
+// Arrêté par erreur : "Remettre" pendant 10 secondes, au lieu d'une question avant.
+function ligneArrete(a) {
+  const ligne = element("li", "arrete");
+  ligne.append(element("div", "nom", `${a.nom}\u00a0: arrêté`), bouton("bouton-secondaire", "Remettre", () => envoyerMinuteur("remettre", { id: a.id })));
+  return ligne;
+}
+
+function afficherPanneauMinuteur(enCours, maintenant) {
+  const plein = minuteurs.liste.length >= MINUTEURS_AU_PLUS;
+  const panneau = $("panneau-minuteur");
+  panneau.classList.toggle("plein", plein);
+  // Quatre minuteurs : tout pâlit, et seul "Effacer" marche encore.
+  for (const choix of $("minuteur-pretes").querySelectorAll("button")) choix.disabled = plein;
+  for (const touche of $("minuteur-touches").querySelectorAll("button:not(.effacer)")) touche.disabled = plein;
+  afficherSaisie(plein);
+  const consigne = $("minuteur-consigne");
+  const message = minuteurs.message || (plein ? MESSAGE_PLEIN : CONSIGNE_PRETES);
+  if (consigne.dataset.message !== message) {
+    consigne.dataset.message = message;
+    consigne.classList.toggle("echec", Boolean(minuteurs.message));
+    consigne.replaceChildren(...(minuteurs.message ? [icone("i-alerte")] : []), document.createTextNode(message));
+  }
+  // La ligne arrêtée reste à sa place. Quand quatre tournent, "Remettre" ne servirait à
+  // rien : elle s'en va.
+  const arretes = plein ? [] : minuteurs.arretes.filter((a) => a.jusqua > maintenant);
+  const lignes = [...enCours, ...arretes.map((a) => ({ ...a, arrete: true }))].sort((a, b) => a.fin - b.fin || a.id - b.id);
+  const cle = JSON.stringify(lignes.map((m) => [m.id, m.nom, Boolean(m.arrete)]));
+  if (minuteurs.cles.panneau !== cle) {
+    minuteurs.cles.panneau = cle;
+    $("minuteur-liste").replaceChildren(...lignes.map((m) => (m.arrete ? ligneArrete(m) : ligneMinuteur(m))));
+  }
+  $("minuteur-aucun").hidden = lignes.length > 0;
+  const tournent = lignes.filter((m) => !m.arrete);
+  $("minuteur-liste").querySelectorAll("li:not(.arrete)").forEach((ligne, rang) => {
+    const m = tournent[rang];
+    ligne.querySelector(".fin").textContent = `sonne à ${formatHeure.format(new Date(m.fin))}`;
+    ligne.querySelector(".reste").textContent = texteReste(m.fin - maintenant);
+  });
+}
+
+// --- La sonnerie : tout l'écran en jaune ---
+
+function boutonSonnerie(texte, action) {
+  const choix = bouton(null, texte, (evenement) => {
+    if (sonnerie.doigtPose || evenement.detail === 0) action();
+  });
+  return choix;
+}
+
+// "Minuteur" en haut, la durée en très grand, puis l'heure du lancement : deux minuteurs de
+// même durée se distinguent par elle.
+function articleFini(m) {
+  const article = element("article", "fini");
+  const haut = element("p", "quoi-haut");
+  haut.append(icone("i-minuteur"), element("span", "plat-nom", "Minuteur"), element("span", "fini-a"));
+  const encore = element("div", "encore");
+  // "+ 1 min" et "+ 5 min" repartent de maintenant, et changent le nom.
+  encore.append(
+    boutonSonnerie("+ 1 min", () => prolongerSonnerie(m.id, 1)),
+    boutonSonnerie("+ 5 min", () => prolongerSonnerie(m.id, 5)),
+  );
+  article.append(haut, element("h1", "fini-nom", m.nom), element("p", "fini-texte", `Lancé à ${formatHeure.format(new Date(m.debut))}`), encore);
+  return article;
+}
+
+function texteFini(m, maintenant) {
+  const minutes = Math.floor((maintenant - m.fin) / 60000);
+  return minutes < 1 ? "Fini à l'instant" : `Fini il y a ${libelleDuree(minutes * 60)}`;
+}
+
+function afficherSonnerie(sonnent, maintenant) {
+  const ids = sonnent.map((m) => m.id);
+  const avant = sonnerie.ids;
+  if (ids.join(",") !== avant.join(",")) {
+    sonnerie.ids = ids;
+    // Un minuteur de plus : les boutons bougent, les touchers des 500 ms suivantes ne
+    // comptent pas, et seul un doigt posé après compte.
+    if (ids.some((id) => !avant.includes(id))) {
+      sonnerie.sansToucherJusqua = Date.now() + SONNERIE_SANS_TOUCHER_MS;
+      sonnerie.doigtPose = false;
+    }
+    const finis = $("sonnerie-finis");
+    finis.className = `finis n${Math.min(3, sonnent.length)}`;
+    finis.replaceChildren(...sonnent.map(articleFini));
+    $("sonnerie-arreter").textContent = sonnent.length === 1 ? "Arrêter" : sonnent.length === 2 ? "Arrêter les deux" : "Tout arrêter";
+    const visible = sonnent.length > 0;
+    if (visible && avant.length === 0) commencerSonnerie();
+    $("sonnerie").hidden = !visible;
+    // La radio se tait pendant la sonnerie, puis revient au même volume.
+    son().muted = visible;
+  }
+  $("sonnerie-finis").querySelectorAll(".fini-a").forEach((texte, rang) => {
+    texte.textContent = texteFini(sonnent[rang], maintenant);
+  });
+}
+
+// L'écran éteint se rallume en jaune ; au toucher, il montre l'accueil (eteindre() y est
+// revenu). La sonnerie ne compte pas comme un toucher (retour à l'accueil, D-020).
+function commencerSonnerie() {
+  if (!$("veille").hidden) {
+    montrerVeille(false);
+    fetch("/api/ecran/allumer", { method: "POST" }).catch(() => {});
+    setTimeout(chargerTransportsUneFois, RELECTURE_DEPARTS_APRES_RALLUMAGE_MS);
+  }
+}
+
+function prolongerSonnerie(id, minutes) {
+  // Tout de suite à l'écran, puis chez le serveur.
+  minuteurs.changements += 1;
+  const m = minuteurs.liste.find((x) => x.id === id);
+  if (m) m.fin = maintenantServeur() + minutes * 60000;
+  afficherMinuteurs();
+  envoyerMinuteur("ajouter", { id, minutes });
+}
+
+function arreterSonnerie() {
+  const ids = [...sonnerie.ids];
+  if (ids.length === 0) return;
+  minuteurs.changements += 1;
+  minuteurs.liste = minuteurs.liste.filter((m) => !ids.includes(m.id));
+  afficherMinuteurs();
+  envoyerMinuteur("arreter-sonnerie", { ids });
+}
+
+$("sonnerie").addEventListener("pointerdown", () => {
+  if (Date.now() >= sonnerie.sansToucherJusqua) sonnerie.doigtPose = true;
+});
+$("sonnerie-arreter").addEventListener("click", (evenement) => {
+  if (sonnerie.doigtPose || evenement.detail === 0) arreterSonnerie();
+});
+
+// --- Le son : fabriqué dans la page (sons.js), joué par le navigateur ---
+
+// Planifié d'avance dans l'horloge du son : il part à l'heure même si la page est cachée
+// ou ralentie. 3 minutes de motif, puis un rappel chaque minute jusqu'à 15 minutes. Un
+// minuteur qui sonne pendant qu'un autre sonne reprend les 3 minutes. Le volume ne dépend
+// pas de celui de la radio, seulement de celui de l'appareil.
+const SON_CHOISI = Number(new URLSearchParams(window.location.search).get("son")) || 1;
+const SONNE_EN_CONTINU_MS = 3 * 60 * 1000;
+const RAPPELS_JUSQUA_MIN = 15;
+const VOLUME_SONNERIE = 0.8;
+const DERIVE_MAXIMUM_S = 0.5;
+
+const audio = { contexte: null, sons: null, bus: null, sources: [], cle: "", base: null, reprise: null };
+
+// Les morceaux de son à jouer, en ms (heure du serveur) : le motif en boucle de "debut" à
+// "fin", et les rappels. "fins" : les heures de fin, dans l'ordre.
+function morceauxDeSonnerie(fins, maintenant, dureeRappel) {
+  const morceaux = [];
+  fins.forEach((fin, rang) => {
+    const suivant = rang + 1 < fins.length ? fins[rang + 1] : Infinity;
+    const finDuMotif = Math.min(fin + SONNE_EN_CONTINU_MS, suivant);
+    if (finDuMotif > maintenant) morceaux.push({ rappel: false, debut: fin, fin: finDuMotif });
+    for (let minute = 4; minute <= RAPPELS_JUSQUA_MIN; minute += 1) {
+      const debut = fin + minute * 60000;
+      if (debut < suivant && debut + dureeRappel > maintenant) morceaux.push({ rappel: true, debut });
+    }
+  });
+  return morceaux;
+}
+
+function contexteAudio() {
+  if (audio.contexte) return audio.contexte;
+  const Contexte = window.AudioContext || window.webkitAudioContext;
+  if (!Contexte || typeof fabriquerSon !== "function") return null;
+  try {
+    audio.contexte = new Contexte();
+    audio.sons = fabriquerSon(audio.contexte, SON_CHOISI);
+  } catch (erreur) {
+    audio.contexte = null;
+    return null;
+  }
+  audio.contexte.addEventListener("statechange", () => planifierSonnerie(true));
+  return audio.contexte;
+}
+
+function couperLeSon() {
+  for (const source of audio.sources) {
+    try {
+      source.stop();
+    } catch (erreur) {
+      // Déjà fini.
+    }
+  }
+  audio.sources = [];
+  if (audio.bus) audio.bus.disconnect();
+  audio.bus = null;
+  audio.base = null;
+}
+
+function planifierSonnerie(forcer = false) {
+  const contexte = audio.contexte;
+  if (!contexte) return;
+  const maintenant = maintenantServeur();
+  const fins = minuteurs.liste.map((m) => m.fin).sort((a, b) => a - b);
+  // Le son ne tourne que pendant les minuteurs. Le navigateur le garde muet tant que
+  // personne n'a touché la page : resume() attend alors, le prochain toucher le débloque.
+  if (fins.length > 0 && contexte.state === "suspended" && !audio.reprise) {
+    audio.reprise = contexte.resume().catch(() => {}).finally(() => (audio.reprise = null));
+  }
+  if (fins.length === 0 && contexte.state === "running" && navigation.panneau !== "panneau-minuteur") {
+    contexte.suspend().catch(() => {});
+  }
+  const cle = `${contexte.state}|${fins.join(",")}`;
+  const derive = audio.base ? Math.abs(contexte.currentTime - (audio.base.temps + (maintenant - audio.base.moment) / 1000)) : 0;
+  if (!forcer && cle === audio.cle && derive < DERIVE_MAXIMUM_S) return;
+  audio.cle = cle;
+  couperLeSon();
+  if (contexte.state !== "running" || fins.length === 0) return;
+  const bus = contexte.createGain();
+  bus.gain.value = VOLUME_SONNERIE;
+  bus.connect(contexte.destination);
+  audio.bus = bus;
+  audio.base = { temps: contexte.currentTime, moment: maintenant };
+  const enSecondes = (ms) => audio.base.temps + (ms - maintenant) / 1000;
+  for (const morceau of morceauxDeSonnerie(fins, maintenant, audio.sons.rappel.duration * 1000)) {
+    const source = contexte.createBufferSource();
+    source.buffer = morceau.rappel ? audio.sons.rappel : audio.sons.motif;
+    source.connect(bus);
+    const debut = enSecondes(morceau.debut);
+    const retard = Math.max(0, contexte.currentTime - debut); // déjà commencé : reprendre au bon endroit
+    if (morceau.rappel) {
+      source.start(debut + retard, retard);
+    } else {
+      source.loop = true;
+      source.start(debut + retard, retard % source.buffer.duration);
+      source.stop(enSecondes(morceau.fin));
+    }
+    audio.sources.push(source);
+  }
+}
+
+// Débloquer le son au toucher : le navigateur peut le bloquer tant que personne n'a touché
+// la page, par exemple après un rechargement. Le toucher qui lance un minuteur le débloque.
+document.addEventListener(
+  "pointerdown",
+  () => {
+    const contexte = contexteAudio();
+    const utile = minuteurs.liste.length > 0 || navigation.panneau === "panneau-minuteur";
+    if (contexte && contexte.state === "suspended" && utile) contexte.resume().catch(() => {});
+  },
+  { capture: true, passive: true },
+);
+
+// --- Tout ce qui montre les minuteurs, chaque seconde et à chaque changement ---
+
+let minuterieFin = null;
+
+function afficherMinuteurs() {
+  const maintenant = maintenantServeur();
+  const enCours = minuteursEnCours(maintenant);
+  // L'écran jaune arrive à l'heure de fin, pas seulement au tour suivant de l'horloge.
+  clearTimeout(minuterieFin);
+  const prochaine = Math.min(...enCours.map((m) => m.fin)) - maintenant;
+  if (prochaine < 2000) minuterieFin = setTimeout(afficherMinuteurs, prochaine + 20);
+  afficherCaseMinuteur(enCours, maintenant);
+  if (navigation.panneau === "panneau-minuteur") afficherPanneauMinuteur(enCours, maintenant);
+  if (navigation.panneau === "panneau-quitter") afficherQuitterMinuteurs();
+  afficherSonnerie(minuteursQuiSonnent(maintenant), maintenant);
+  planifierSonnerie();
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") chargerMinuteurs();
+});
 
 // --- Éteindre et rallumer l'écran ------------------------------------------------------
 
@@ -2054,6 +2607,8 @@ document.addEventListener("contextmenu", (evenement) => evenement.preventDefault
 ajusterEchelle();
 demarrerApparence();
 construireClavier();
+construirePanneauMinuteur();
+contexteAudio();
 chargerStations();
 mettreAJourBarre();
 afficherHorloge();
@@ -2062,6 +2617,8 @@ chargerMeteo();
 chargerTransports();
 chargerRepas();
 chargerAgenda();
+chargerMinuteurs();
+setInterval(chargerMinuteurs, RELECTURE_MINUTEURS_MS);
 // Les hauteurs du texte changent quand la police arrive.
 document.fonts.ready.then(() => {
   afficherAgendaAccueil();

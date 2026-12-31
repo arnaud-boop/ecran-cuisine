@@ -146,8 +146,13 @@ def identifiant_windows() -> None:
         journal.warning("Identifiant d'application non réglé : %s", erreur)
 
 
-def revenir_devant(window) -> None:
-    """Un second lancement : la fenêtre déjà ouverte revient devant."""
+def revenir_devant(window, par_dessus: bool = False) -> None:
+    """Un second lancement : la fenêtre déjà ouverte revient devant.
+
+    Avec par_dessus (un minuteur sonne) : elle passe aussi devant la fenêtre de Chercher.
+    Windows ne laisse pas un programme qui n'est pas au premier plan y passer : il fait
+    seulement clignoter son icône. Une fenêtre mise un instant "au-dessus de tout" (TopMost),
+    puis remise à la normale, reste quand même devant les autres."""
     if sys.platform == "win32":
         from System import Func, Type  # pythonnet, installé avec pywebview sous Windows
         from System.Windows.Forms import FormWindowState
@@ -158,12 +163,18 @@ def revenir_devant(window) -> None:
             if forme.WindowState == FormWindowState.Minimized:
                 forme.WindowState = FormWindowState.Maximized  # le plein écran de pywebview
             forme.Show()
+            if par_dessus:
+                forme.TopMost = True
+                forme.TopMost = False
             forme.Activate()
 
         forme.Invoke(Func[Type](faire))
     else:
         window.restore()
         window.show()
+        if par_dessus:
+            window.on_top = True
+            window.on_top = False
 
 
 def couper_le_zoom(window) -> bool:
@@ -299,8 +310,14 @@ def main(argv: list[str] | None = None) -> int:
         if fenetre:
             fenetre[0].destroy()
 
+    def a_la_sonnerie() -> None:
+        # Un minuteur sonne : Tavla passe devant la fenêtre de Chercher (4o).
+        if fenetre:
+            revenir_devant(fenetre[0], par_dessus=True)
+            journal.info("Un minuteur sonne : Tavla passe devant.")
+
     try:
-        application = Application(reglages, premier_plan=premier_plan, quitter=quitter)
+        application = Application(reglages, premier_plan=premier_plan, quitter=quitter, sonnerie=a_la_sonnerie)
     except OSError:
         etat = demander_le_premier_plan(reglages.port)
         if etat == "tavla":
