@@ -1257,8 +1257,6 @@ button {
   font-weight: 400;
 }
 
-.clavier button.large { flex: 6; font-size: 32px; }
-.clavier button.moyen { flex: 3; font-size: 32px; }
 
 .articles li {
   display: grid;
@@ -1747,8 +1745,6 @@ html[data-apparence="nuit"] .paysage .meteo-maintenant img { margin-left: 0; }
 .paysage .clavier { grid-area: 3 / 2; gap: 12px; }
 .paysage .clavier div { flex: 1; }
 .paysage .clavier button { height: auto; font-size: 46px; }
-.paysage .clavier button.large,
-.paysage .clavier button.moyen { font-size: 36px; }
 .paysage .vue-courses .section-titre { grid-area: 2 / 1; margin: 0; line-height: 40px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .paysage .articles { grid-area: 3 / 1; overflow-y: auto; min-height: 0; }
 .paysage .articles li { min-height: 104px; padding: 9px 0; grid-template-columns: 1fr auto; grid-template-rows: auto auto; column-gap: 20px; row-gap: 0; font-size: 40px; line-height: 1.1; align-content: center; }
@@ -1811,3 +1807,236 @@ html[data-apparence="nuit"] .paysage .meteo-maintenant img { margin-left: 0; }
 .paysage .finis.n3 { grid-template-columns: 1fr 1fr; }
 .paysage .finis.n2 .fini + .fini { position: relative; }
 .paysage .finis.n2 .fini + .fini::before { content: ""; position: absolute; left: -61px; top: 0; bottom: 0; width: 3px; background: var(--sur-alerte); }
+
+/* ======================================================================================
+   Ajouter un événement dans l'agenda (4q, D-053). Règles de la maquette validée du fil
+   Design (design/maquettes/agenda-ajout.css, 01/01/2027), dessinée sur ce fichier tel qu'il
+   était sur main (217cbde) : elles sont placées après tout le reste, comme dans la maquette.
+   Une sous-vue de l'Agenda, comme le pas à pas dans les Repas : "‹ Agenda" en haut à gauche.
+   Trois parties à remplir, "Quand", "Titre" et "Lieu" (facultatif), dans l'ordre qu'on veut.
+   Ce qu'on va ajouter est écrit en toutes lettres, juste au-dessus de "Ajouter". La dernière
+   rangée du clavier ("Maj", la virgule, "Espace", "Effacer") vaut aussi pour les Courses.
+   ====================================================================================== */
+
+/* ================= Le bouton "Ajouter" de l'Agenda ================= */
+
+/* Sur la ligne de "‹ HH:MM", au même endroit dans "7 jours" et dans "Mois". En paysage, il
+   occupe l'espace libre entre l'heure et le changement de mois. */
+.vue-agenda .haut-vue { gap: 30px; }
+.agenda-ajouter { padding: 0 32px; font-size: 36px; }
+.agenda-ajouter svg { font-size: 36px; }
+.ecran:not(.paysage) .vue-agenda .haut-vue { justify-content: space-between; }
+
+/* ================= La sous-vue : trois blocs ================= */
+
+.vue-ajout { display: flex; flex-direction: column; gap: 28px; flex: 1; min-height: 0; }
+.ajout-entete { display: flex; align-items: center; gap: 18px; height: 110px; flex: none; }
+.ajout-entete .bouton-secondaire { padding: 0 28px; }
+.ajout-partie { display: flex; flex-direction: column; height: 955px; flex: none; }
+
+/* Les enveloppes des parties (index.html) ne comptent pas dans la mise en page : leurs
+   enfants sont placés comme dans la maquette. */
+.partie-quand, .partie-heures, .partie-autre-date, .partie-texte { display: contents; }
+
+/* ----- Ce qu'on va ajouter : trois blocs qu'on touche pour les corriger ----- */
+
+/* En portrait, collé en bas : "Ajouter" ne bouge pas quand le texte s'allonge. */
+.recap { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 24px; margin-top: auto; flex: none; }
+
+.recap-bloc {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  min-height: 226px;
+  min-width: 0;
+  padding: 20px 28px;
+  border-radius: var(--rayon);
+  border: 2px solid var(--contour);
+}
+
+/* "Lieu" est facultatif : vide, il tient sur une ligne et le dit. En portrait, il garde toujours
+   cette forme : le nom à gauche, le lieu à droite. */
+.recap-bloc.lieu { grid-column: 1 / -1; flex-direction: row; align-items: baseline; gap: 20px; min-height: 92px; }
+.recap-bloc.lieu.vide { flex-direction: row; align-items: center; gap: 16px; }
+.recap-bloc.lieu .recap-nom { flex: none; }
+.recap-facultatif { font-size: 30px; line-height: 38px; color: var(--encre-2); }
+
+/* La partie qu'on remplit : bord épais, comme le champ des Courses. */
+.recap-bloc.ouvert { border: 4px solid var(--encre); padding: 18px 26px; background: var(--surface-forte); }
+.recap-bloc:active { background: var(--appui); }
+
+.recap-nom { font-size: 30px; font-weight: 600; color: var(--encre-2); line-height: 38px; }
+.recap-valeur { font-size: 42px; font-weight: 600; line-height: 1.16; overflow-wrap: anywhere; }
+.recap-valeur.long { font-size: 36px; }
+.recap-valeur.a-choisir { font-weight: 400; color: var(--encre-2); }
+.recap-note { display: flex; align-items: flex-start; gap: 10px; margin-top: 8px; font-size: 30px; line-height: 38px; color: var(--encre-2); }
+.recap-note.attention { color: var(--encre); font-weight: 600; }
+.recap-note svg { font-size: 34px; margin-top: 2px; color: var(--chaud); }
+
+/* Tout est long en même temps : le texte rapetisse d'un cran, puis de deux, pour rester lisible en
+   entier. La page choisit le premier cran qui tient (data-cran). Au cran 3, seul un texte
+   extrême (80 lettres très larges) défile dans son bloc. */
+.recap[data-cran="1"] .recap-bloc { padding-block: 14px; }
+.recap[data-cran="1"] .recap-bloc.ouvert { padding-block: 12px; }
+.recap[data-cran="1"] .recap-valeur { font-size: 36px; }
+.recap[data-cran="1"] .recap-valeur.long { font-size: 32px; }
+.recap:is([data-cran="2"], [data-cran="3"]) { row-gap: 12px; }
+.recap:is([data-cran="2"], [data-cran="3"]) .recap-bloc { padding: 12px 20px; }
+.recap:is([data-cran="2"], [data-cran="3"]) .recap-bloc.ouvert { padding: 10px 18px; }
+.recap:is([data-cran="2"], [data-cran="3"]) .recap-valeur { font-size: 30px; }
+.recap:is([data-cran="2"], [data-cran="3"]) .recap-note { margin-top: 2px; }
+/* Le nom et le texte à la suite, sur les mêmes lignes. */
+.recap-texte { display: contents; }
+.recap:is([data-cran="2"], [data-cran="3"]) .recap-texte { display: block; font-size: 30px; line-height: 35px; }
+.recap:is([data-cran="2"], [data-cran="3"]) .recap-texte > * { display: inline; line-height: inherit; }
+.recap:is([data-cran="2"], [data-cran="3"]) .recap-texte .recap-nom { margin-right: 10px; }
+.recap[data-cran="3"] .recap-bloc:is(.titre, .lieu) { max-height: 164px; overflow-y: auto; }
+.ecran:not(.paysage) .recap[data-cran="3"] .recap-bloc.lieu { max-height: 100px; }
+
+.ajout-message { flex: none; grid-column: 1 / -1; min-height: 38px; font-size: 30px; line-height: 38px; color: var(--encre-2); }
+.ecran:not(.paysage) .ajout-message p:not(.echec) { display: inline; }
+.ajout-message .echec { display: flex; align-items: flex-start; gap: 12px; color: var(--encre); font-weight: 600; }
+.ajout-message .echec svg { font-size: 36px; margin-top: 1px; color: var(--chaud); }
+.ajout-envoyer { flex: none; grid-column: 1 / -1; }
+
+/* ----- Partie "Quand" : le jour, le début ou la fin, l'heure, les minutes ----- */
+
+/* Même dessin que la bande des jours des Repas : sept jours, puis "Autre date". */
+.bande-ajout { grid-template-columns: 172px 156px repeat(5, minmax(0, 1fr)) 184px; gap: 10px; }
+.bande-ajout button { white-space: nowrap; }
+.bande-ajout li:last-child b { font-size: 40px; } /* "27 sept." */
+
+/* Début, Fin, Toute la journée. Le bord épais dit ce qu'on règle, le fond plein ce qui est choisi. */
+.bornes { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; margin-top: 40px; flex: none; }
+
+.bornes button,
+.heures-ajout button,
+.minutes-ajout button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  border-radius: var(--rayon);
+  border: 2px solid var(--contour);
+  background: var(--surface-forte);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.bornes button { height: 100px; font-size: 30px; }
+.bornes b { font-size: 42px; font-weight: 600; }
+.bornes .regle { border: 4px solid var(--encre); }
+
+/* Quatre rangées de six heures, avec les mots de la vue Météo. La nuit est en dernier : une fin
+   après minuit se lit à la suite de la soirée. */
+.heures-ajout,
+.minutes-ajout { display: grid; grid-template-columns: 158px repeat(6, minmax(0, 1fr)); gap: 12px; align-items: center; flex: none; }
+.heures-ajout,
+.minutes-ajout { margin-top: 32px; }
+.heures-ajout span,
+.minutes-ajout span { font-size: 30px; line-height: 34px; color: var(--encre-2); }
+.heures-ajout small { display: block; font-size: 26px; line-height: 30px; }
+.heures-ajout button,
+.minutes-ajout button { height: 104px; font-size: 40px; }
+.minutes-ajout button.pas { font-size: 30px; border-radius: 999px; }
+
+.heures-ajout .dedans { background: var(--appui); }          /* entre le début et la fin */
+.heures-ajout .passe { opacity: 0.45; }                       /* déjà passé aujourd'hui */
+.heures-ajout .choisi,
+.minutes-ajout .choisi,
+.bornes .choisi { background: var(--encre); border-color: var(--encre); color: var(--fond); font-weight: 600; opacity: 1; }
+.minutes-ajout button:disabled,
+.heures-ajout button:disabled,
+.bornes button:disabled { opacity: 0.45; }
+
+.bornes button:not(.choisi):not(:disabled):active,
+.heures-ajout button:not(.choisi):not(:disabled):active,
+.minutes-ajout button:not(.choisi):not(:disabled):active { background: var(--appui); }
+
+/* "Autre date" : la grille du mois prend la place des heures, le temps de choisir. */
+.ajout-partie .mois-entete { margin-top: 24px; }
+.ajout-partie .mois-entete h1 { font-size: 48px; }
+.ajout-partie .grille { margin-top: 14px; align-self: stretch; }
+.ajout-partie .grille .nom-jour { height: 40px; }
+.ajout-partie .grille button { height: 94px; font-size: 36px; }
+.ajout-partie .grille .passe { opacity: 0.45; }
+
+/* ----- Parties "Titre" et "Lieu" : le champ et le clavier des Courses ----- */
+
+.ajout-partie.texte { gap: 22px; }
+/* Le champ dit toujours ce qu'on écrit : "Titre" ou "Lieu", devant le texte. */
+.ajout-partie.texte .champ { flex: none; height: 110px; width: 100%; display: flex; align-items: center; gap: 24px; }
+.champ-nom { flex: none; font-size: 30px; font-weight: 600; color: var(--encre-2); }
+.champ input { flex: 1; min-width: 0; height: 100%; padding: 0; border: none; background: none; color: inherit; font: inherit; outline: none; }
+.champ input::placeholder { color: var(--encre-2); opacity: 0.7; }
+
+/* La dernière rangée, pour ce clavier et celui des Courses : "Maj" et la virgule avant "Espace".
+   Mêmes colonnes que les lettres. "Maj" pleine : la prochaine lettre est une majuscule. */
+.clavier .clavier-bas { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); grid-auto-rows: 1fr; }
+.clavier .clavier-bas .deux { grid-column: span 2; font-size: 32px; }
+.clavier .clavier-bas .cinq { grid-column: span 5; font-size: 32px; }
+.paysage .clavier .clavier-bas :is(.deux, .cinq) { font-size: 36px; }
+.clavier .choisi,
+.clavier .choisi:active { background: var(--encre); border-color: var(--encre); color: var(--fond); font-weight: 600; }
+.texte-message { font-size: 30px; line-height: 40px; height: 40px; color: var(--encre-2); }
+
+/* ================= Après l'ajout : l'événement à sa place ================= */
+
+.evenements li.ajoute {
+  grid-template-columns: 200px 1fr auto;
+  background: var(--appui);
+  border-radius: var(--rayon);
+  border-bottom-color: transparent;
+  margin-inline: -20px;
+  padding-inline: 20px;
+}
+.marque-ajoute { display: flex; align-items: center; gap: 10px; font-size: 30px; font-weight: 600; white-space: nowrap; }
+.marque-ajoute svg { font-size: 38px; }
+.paysage .agenda-semaine .evenements li.ajoute { grid-template-columns: 184px 1fr auto; padding-inline: 20px; }
+/* La liste de la vue défile : ses bords coupent le fond, on lui rend 20 px de chaque côté. */
+.paysage .agenda-semaine { margin-inline: -20px; padding-inline: 20px; }
+/* Dans la colonne étroite du mois, "Ajouté" passe sous le titre. */
+.paysage .jour-detail .evenements { margin-inline: -20px; padding-inline: 20px; }
+.paysage .jour-detail .evenements li.ajoute { grid-template-columns: 148px 1fr; padding-inline: 20px; }
+.paysage .jour-detail .marque-ajoute { grid-column: 2; margin-top: 6px; }
+
+/* ================= Paysage : ce qu'on ajoute à gauche, ce qu'on touche à droite ================= */
+
+.paysage .vue-agenda:has(> .vue-ajout:not([hidden])) { grid-template-columns: 464px 1160px; }
+.paysage .vue-ajout {
+  grid-area: 1 / 1 / 3 / 3;
+  display: grid;
+  grid-template-columns: 464px 1160px;
+  grid-template-rows: 110px minmax(0, 1fr);
+  column-gap: 120px;
+  row-gap: 30px;
+}
+.paysage .ajout-entete { grid-area: 1 / 1; }
+.paysage .ajout-partie { grid-area: 1 / 2 / 3 / 3; height: auto; min-height: 0; }
+
+.paysage .recap { grid-area: 2 / 1; display: flex; flex-direction: column; gap: 16px; min-height: 0; margin-top: 0; }
+.paysage .recap-bloc { min-height: 0; flex: none; }
+.paysage .recap[data-cran="0"] .recap-bloc.quand { min-height: 226px; }
+.paysage .recap[data-cran="0"] .recap-bloc.titre { min-height: 180px; }
+.paysage .recap-bloc.lieu { min-height: 92px; }
+.paysage .recap-bloc.lieu:not(.vide) { flex-direction: column; align-items: stretch; gap: 0; }
+.paysage .ajout-message { margin-top: auto; min-height: 0; } /* vide, il laisse sa place aux blocs */
+
+/* La bande a la place et la hauteur de celle des Repas. */
+.paysage .bande-ajout button { height: 110px; }
+.paysage .bornes { margin-top: 60px; }
+.paysage .heures-ajout,
+.paysage .minutes-ajout { margin-top: 40px; }
+.paysage .bornes button,
+.paysage .heures-ajout button,
+.paysage .minutes-ajout button { height: 98px; }
+
+.paysage .ajout-partie .mois-entete { margin-top: 30px; width: auto; }
+.paysage .ajout-partie .mois-entete .bouton-rond { width: 92px; height: 92px; }
+.paysage .ajout-partie .grille { margin-top: 10px; gap: 9px 10px; }
+.paysage .ajout-partie .grille .nom-jour { height: 34px; }
+.paysage .ajout-partie .grille button { height: 98px; }
+
+/* Champ, ligne du message et clavier : exactement aux mêmes places que dans les Courses. */
+.paysage .ajout-partie.texte { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 110px 40px minmax(0, 1fr); gap: 24px; }
+.paysage .ajout-partie.texte .clavier { grid-area: 3 / 1; } /* la page le met en 3 / 2 pour les Courses */

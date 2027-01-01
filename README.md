@@ -14,7 +14,8 @@ sens, messages de perturbation, schéma de la ligne), un toucher sur le plat ouv
 semaine" ouvre le menu. Le bouton "Ajouter aux courses" ajoute un article à la
 prochaine liste de courses, "Radio" joue France Inter, FIP ou Mon petit France Inter
 en direct, "Minuteur" lance jusqu'à quatre minuteurs (voir "Minuteurs"), et "Éteindre
-l'écran" met l'écran en veille (et arrête la radio). Tavla s'ouvre aussi comme une application, dans sa propre
+l'écran" met l'écran en veille (et arrête la radio). Dans l'Agenda, "Ajouter" ajoute un
+événement (voir "Agenda Google"). Tavla s'ouvre aussi comme une application, dans sa propre
 fenêtre (voir "L'application Tavla").
 
 ## Lancer sur le Mac
@@ -84,9 +85,8 @@ se rallume.
   système ; Mac : `caffeinate`), et encore 16 minutes après la fin du dernier qui sonne.
   Ensuite, si personne n'est venu, la veille revient à la normale : l'écran reste jaune
   jusqu'au toucher. La veille demandée par le bouton d'alimentation n'est pas bloquée.
-- Le son est fabriqué dans la page (`web/sons.js`), sans fichier. Trois sons sont
-  proposés : les écouter sur `http://127.0.0.1:8765/sons.html`, et en choisir un autre
-  que le premier avec `?son=2` ou `?son=3` dans l'adresse de la page.
+- Le son, "Cloche" (deux coups, aigu puis grave), est fabriqué dans la page
+  (`web/sons.js`), sans fichier.
 
 ## Agenda Google (une fois)
 
@@ -94,10 +94,18 @@ se rallume.
    propriétaire de l'agenda, et activer l'API Google Calendar.
 2. Ranger le fichier téléchargé ("Download JSON") sous `local/google-client.json`.
 3. Dans l'application Terminal : `python3.13 autoriser_agenda.py`, puis autoriser
-   l'accès dans le navigateur. Le jeton est écrit dans `local/google-jeton.json`.
+   l'accès dans le navigateur. Le jeton est écrit dans `local/google-jeton.json`. À la
+   fin, la commande dit si Tavla peut ajouter des événements.
 
-L'écran demande une seule permission : voir les événements des agendas dont le compte
-est propriétaire.
+L'écran demande une seule permission, la plus petite qui permet de lire et d'ajouter :
+"See, create, change, and delete events on Google calendars you own". Google n'en a pas
+pour ajouter seulement. Tavla lit l'agenda et ajoute des événements (jour, heure, titre,
+lieu facultatif), jamais d'invité ; elle n'a pas de code pour modifier ni supprimer. Toute
+personne devant l'écran peut ajouter un événement.
+
+Un jeton plus ancien, en lecture seule, reste valable : l'agenda s'affiche comme avant et
+"Ajouter" n'apparaît pas. Pour ajouter, relancer `autoriser_agenda.py`, puis copier le
+nouveau `local/google-jeton.json` sur chaque machine où tourne Tavla.
 
 ## Liste de courses (une fois)
 
@@ -151,7 +159,7 @@ reste affichée si un service ne répond pas.
   raw.githubusercontent.com. Le dépôt et sa branche se règlent dans
   `local/reglages.toml`, section `[repas]`.
 - Agenda : API Google Calendar (événements du jour, occurrences des événements qui se
-  répètent calculées par Google).
+  répètent calculées par Google ; ajout d'un événement avec events.insert).
 - Courses : API GitHub (contenu d'un fichier), avec relecture du `sha` avant chaque
   écriture.
 - Radio : flux en direct de Radio France (MP3 du serveur icecast, HLS publié par

@@ -1,4 +1,6 @@
-"""Agenda : événements du jour et des 7 jours suivants, API Google Calendar, en lecture seule.
+"""Agenda : événements du jour et des 7 jours suivants, API Google Calendar. Tavla lit
+l'agenda et peut y ajouter un événement (D-053). Elle ne modifie et ne supprime rien : ce
+module n'a aucune fonction pour le faire.
 
 Documentation Google suivie (lue le 14/12/2026) :
 https://developers.google.com/workspace/calendar/api/v3/reference/events/list
@@ -12,6 +14,24 @@ suivants). La vue "Mois" lit à la demande le mois affiché, passé ou futur, en
 requête gardée quelques minutes. Chaque événement garde son heure de fin, son lieu et sa description pour
 la vue de détail. Le nom de l'agenda (champ "summary" de la réponse) n'est jamais lu
 ni affiché. Les derniers événements reçus restent affichés quand Google ne répond pas.
+
+Ajout d'un événement (documentation lue le 01/01/2027) :
+https://developers.google.com/workspace/calendar/api/v3/reference/events/insert et
+https://developers.google.com/workspace/calendar/api/v3/reference/events
+- La page choisit l'identifiant, le serveur vérifie sa forme (lettres a à v et chiffres,
+  de 5 à 1024 caractères, unique dans l'agenda). Un même envoi garde le même identifiant :
+  si la réponse de Google se perd, le nouvel essai reçoit 409 ("The requested identifier
+  already exists", https://developers.google.com/workspace/calendar/api/guides/errors) au
+  lieu de créer un double. Google ne garantit pas de toujours voir ce double à la création : avant un
+  nouvel essai, Tavla demande donc d'abord si l'événement existe déjà (events.get).
+- La fin est exclue ("The (exclusive) end time") : une journée entière le 9 finit le 10.
+- Une heure est envoyée avec son décalage et le fuseau Europe/Oslo. Une heure qui
+  n'existe pas (la nuit du passage à l'heure d'été) est refusée. Une heure qui existe deux
+  fois (la nuit du retour à l'heure d'hiver) est la première des deux.
+- Rappels : reminders.useDefault, les rappels par défaut de l'agenda, comme pour un
+  événement créé sur le téléphone. La documentation ne dit pas ce qui se passe sans ce
+  champ : Tavla l'écrit donc toujours.
+- Jamais d'invité, rien d'autre que le titre, le lieu, le début et la fin.
 """
 
 from __future__ import annotations
@@ -38,11 +58,13 @@ from .autorisation_google import (
     champs_rafraichissement,
     lire_client,
     lire_jeton,
+    peut_ajouter,
 )
 from .reglages import ReglagesAgenda
-from .reseau import Reponse, requete_get, requete_post_formulaire
+from .reseau import Reponse, requete_get, requete_post_formulaire, requete_post_json
 
 URL_EVENEMENTS = "https://www.googleapis.com/calendar/v3/calendars/{agenda}/events"
+URL_EVENEMENT = URL_EVENEMENTS + "/{evenement}"
 FUSEAU = ZoneInfo("Europe/Oslo")
 NB_JOURS_A_VENIR = 7  # jours après aujourd'hui, dans la vue "À venir"
 NB_MAXIMUM = 250  # événements sur les 8 jours, largement assez
@@ -53,8 +75,19 @@ MARGE_JETON = timedelta(minutes=2)  # renouveler le jeton d'accès un peu avant 
 ATTENTES_APRES_ERREUR = [timedelta(minutes=m) for m in (1, 2, 5, 10)]
 DECALAGE_SECONDES = (0.0, 10.0)
 
+# Ajout d'un événement
+LONGUEUR_TITRE = 80  # caractères, comme un article des Courses
+LONGUEUR_LIEU = 80
+FORME_IDENTIFIANT = re.compile(r"[a-v0-9]{26,64}")  # choisi par la page, base32hex
+FORME_JOUR = re.compile(r"\d{4}-\d{2}-\d{2}")
+ANNEES_PERMISES = range(2000, 2100)
+DUREE_RECENTS = timedelta(minutes=5)  # un événement ajouté reste montré, même si Google tarde
+NB_ENVOIS_GARDES = 50
+
 MESSAGE_REGLAGE = "Réglage manquant : la section [agenda] de local/reglages.toml."
 MESSAGE_AUTORISATION = "Autorisation Google expirée ou retirée : relancer python3.13 autoriser_agenda.py."
+MESSAGE_PANNE = "Google ne répond pas. Rien n'est perdu."
+MESSAGE_REFUS = "Google refuse l'ajout. À faire sur le téléphone."
 
 JOURS = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
 MOIS = [
@@ -132,6 +165,7 @@ class Evenement:
     jour_fin: date | None = None  # toute la journée : lendemain du dernier jour
     lieu: str = ""
     description: str = ""
+    identifiant: str = ""  # l'identifiant de Google, pour marquer "Ajouté" dans la page
 
     def couvre(self, jour: date) -> bool:
         """Vrai si l'événement a lieu, au moins en partie, ce jour-là (heure d'Oslo)."""
@@ -154,6 +188,7 @@ def lire_evenements(donnees: dict) -> list[Evenement]:
         if not isinstance(element, dict) or element.get("status") == "cancelled":
             continue
         titre = str(element.get("summary") or "(sans titre)").strip()
+        identifiant = str(element.get("id") or "")
         lieu = str(element.get("location") or "").strip()
         description = texte_sans_balises(str(element.get("description") or ""))
         debut, fin = element.get("start") or {}, element.get("end") or {}
@@ -164,7 +199,10 @@ def lire_evenements(donnees: dict) -> list[Evenement]:
                 if heure_debut.tzinfo is None:
                     continue
                 evenements.append(
-                    Evenement(titre, False, heure_debut, heure_fin, lieu=lieu, description=description)
+                    Evenement(
+                        titre, False, heure_debut, heure_fin,
+                        lieu=lieu, description=description, identifiant=identifiant,
+                    )
                 )
             elif "date" in debut:
                 premier = date.fromisoformat(debut["date"])
@@ -172,7 +210,7 @@ def lire_evenements(donnees: dict) -> list[Evenement]:
                 evenements.append(
                     Evenement(
                         titre, True, None, None, premier, max(lendemain, premier + timedelta(days=1)),
-                        lieu=lieu, description=description,
+                        lieu=lieu, description=description, identifiant=identifiant,
                     )
                 )
         except (KeyError, TypeError, ValueError):
@@ -221,6 +259,7 @@ def resumer_jour(evenements: list[Evenement], jour: date, maintenant: datetime) 
             termine = fin is not None and fin <= maintenant
         resultat.append(
             {
+                "id": evenement.identifiant,
                 "heure": heure,
                 "titre": evenement.titre,
                 "termine": termine,
@@ -246,8 +285,152 @@ def resumer_a_venir(evenements: list[Evenement], maintenant: datetime) -> list[d
         du_jour = resumer_jour(evenements, jour, maintenant)
         if du_jour:
             nom = nom_du_jour(jour)
-            jours.append({"jour": f"Demain, {nom}" if ecart == 1 else nom.capitalize(), "evenements": du_jour})
+            jours.append(
+                {
+                    "jour": f"Demain, {nom}" if ecart == 1 else nom.capitalize(),
+                    "date": jour.isoformat(),
+                    "evenements": du_jour,
+                }
+            )
     return jours
+
+
+# --- Ajout d'un événement : ce que la page envoie, vérifié ici --------------------------
+
+
+class SaisieInvalide(ValueError):
+    """La demande d'ajout ne peut pas partir chez Google. Le message dit pourquoi."""
+
+
+@dataclass(frozen=True)
+class Saisie:
+    """Un événement à ajouter, vérifié. debut et fin : heures d'Oslo, None pour la journée."""
+
+    identifiant: str
+    titre: str
+    lieu: str
+    jour: date
+    debut: datetime | None
+    fin: datetime | None
+    reprise: bool  # la page a déjà envoyé cet identifiant : il existe peut-être déjà
+
+    @property
+    def journee(self) -> bool:
+        return self.debut is None
+
+
+def texte_sur_une_ligne(valeur: object, nom: str, longueur: int) -> str:
+    """Un texte tapé sur l'écran : une ligne, sans espaces en trop, sans caractère de contrôle."""
+    if not isinstance(valeur, str):
+        raise SaisieInvalide(f"{nom} manquant.")
+    propre = " ".join(valeur.split())
+    if any(ord(c) < 32 or 127 <= ord(c) < 160 for c in propre):
+        raise SaisieInvalide(f"{nom} : caractère non permis.")
+    if len(propre) > longueur:
+        raise SaisieInvalide(f"{nom} trop long ({longueur} caractères au plus).")
+    return propre
+
+
+def heure_d_oslo(jour: date, minutes: int) -> datetime:
+    """Le jour à cette heure d'Oslo (minutes depuis minuit, 1440 et plus : les jours suivants).
+
+    Lève SaisieInvalide si l'heure n'existe pas ce jour-là (passage à l'heure d'été). Une
+    heure qui existe deux fois (retour à l'heure d'hiver) est la première des deux.
+    """
+    jour = jour + timedelta(days=minutes // 1440)
+    locale = datetime.combine(jour, time(minutes % 1440 // 60, minutes % 60), tzinfo=FUSEAU)
+    if locale.astimezone(timezone.utc).astimezone(FUSEAU).replace(tzinfo=None) != locale.replace(tzinfo=None):
+        raise SaisieInvalide(
+            f"{locale:%H:%M} n'existe pas cette nuit-là à Oslo : c'est le passage à l'heure d'été."
+        )
+    return locale
+
+
+def entier(valeur: object, nom: str, minimum: int, maximum: int) -> int:
+    if type(valeur) is not int or not minimum <= valeur <= maximum:
+        raise SaisieInvalide(f"{nom} invalide.")
+    return valeur
+
+
+def lire_saisie(donnees: dict) -> Saisie:
+    """Vérifie tout ce que la page envoie. Lève SaisieInvalide.
+
+    Attendu : id (choisi par la page), titre (1 à 80 caractères), lieu (80 au plus,
+    facultatif), jour ("2027-01-05"), puis soit journee vrai, soit debut (minutes depuis
+    minuit) et duree (minutes, moins de 24 heures) ; reprise, vrai pour un nouvel essai.
+    """
+    identifiant = donnees.get("id")
+    if not isinstance(identifiant, str) or not FORME_IDENTIFIANT.fullmatch(identifiant):
+        raise SaisieInvalide("Identifiant d'envoi invalide.")
+    titre = texte_sur_une_ligne(donnees.get("titre"), "Titre", LONGUEUR_TITRE)
+    if not titre:
+        raise SaisieInvalide("Titre vide.")
+    lieu = texte_sur_une_ligne(donnees.get("lieu", ""), "Lieu", LONGUEUR_LIEU)
+    texte_jour = donnees.get("jour")
+    try:
+        if not isinstance(texte_jour, str) or not FORME_JOUR.fullmatch(texte_jour):
+            raise ValueError(texte_jour)
+        jour = date.fromisoformat(texte_jour)
+    except ValueError as erreur:
+        raise SaisieInvalide("Date invalide.") from erreur
+    if jour.year not in ANNEES_PERMISES:
+        raise SaisieInvalide("Date trop lointaine.")
+    reprise = donnees.get("reprise", False) is True
+    if donnees.get("journee") is True:
+        return Saisie(identifiant, titre, lieu, jour, None, None, reprise)
+    debut = entier(donnees.get("debut"), "Heure de début", 0, 1439)
+    duree = entier(donnees.get("duree"), "Durée", 1, 1439)
+    heure_debut = heure_d_oslo(jour, debut)
+    heure_fin = heure_d_oslo(jour, debut + duree)
+    if heure_fin <= heure_debut:
+        raise SaisieInvalide("La fin doit être après le début.")
+    return Saisie(identifiant, titre, lieu, jour, heure_debut, heure_fin, reprise)
+
+
+def corps_pour_google(saisie: Saisie) -> dict:
+    """La demande envoyée à Google : ces champs seulement, jamais d'invité."""
+    if saisie.journee:
+        debut = {"date": saisie.jour.isoformat()}
+        fin = {"date": (saisie.jour + timedelta(days=1)).isoformat()}  # fin exclue : le lendemain
+    else:
+        debut = {"dateTime": saisie.debut.isoformat(timespec="seconds"), "timeZone": "Europe/Oslo"}  # type: ignore[union-attr]
+        fin = {"dateTime": saisie.fin.isoformat(timespec="seconds"), "timeZone": "Europe/Oslo"}  # type: ignore[union-attr]
+    corps: dict = {
+        "id": saisie.identifiant,
+        "summary": saisie.titre,
+        "start": debut,
+        "end": fin,
+        "reminders": {"useDefault": True},
+    }
+    if saisie.lieu:
+        corps["location"] = saisie.lieu
+    return corps
+
+
+def evenement_de_la_saisie(saisie: Saisie) -> Evenement:
+    """L'événement tel que Tavla l'a envoyé, pour le montrer avant la prochaine lecture."""
+    if saisie.journee:
+        return Evenement(
+            saisie.titre, True, None, None, saisie.jour, saisie.jour + timedelta(days=1),
+            lieu=saisie.lieu, identifiant=saisie.identifiant,
+        )
+    return Evenement(saisie.titre, False, saisie.debut, saisie.fin, lieu=saisie.lieu, identifiant=saisie.identifiant)
+
+
+def premier_jour(evenement: Evenement) -> date:
+    if evenement.journee:
+        return evenement.jour_debut  # type: ignore[return-value]
+    return evenement.debut.astimezone(FUSEAU).date()  # type: ignore[union-attr]
+
+
+def erreur_de_google(reponse: Reponse, action: str) -> Exception:
+    """L'erreur à lever pour une réponse inattendue : ErreurAcces si Google refuse pour de
+    bon, ValueError si c'est passager (trop de requêtes, panne de Google)."""
+    if reponse.statut == 429 or (reponse.statut == 403 and b"ratelimitexceeded" in reponse.corps.lower()):
+        return ValueError(f"trop de requêtes (code {reponse.statut})")
+    if reponse.statut in (400, 401, 403, 404):
+        return ErreurAcces(f"Google refuse {action} (code {reponse.statut}).")
+    return ValueError(f"code {reponse.statut}")
 
 
 # --- Service ---------------------------------------------------------------------------
@@ -265,6 +448,7 @@ class ServiceAgenda:
         requete_get: Callable[[str, dict[str, str]], Reponse] = requete_get,
         requete_post: Callable[[str, dict[str, str], dict[str, str]], Reponse] = requete_post_formulaire,
         horloge: Callable[[], datetime] = maintenant_utc,
+        requete_json: Callable[[str, dict[str, str], object], Reponse] = requete_post_json,
     ) -> None:
         self.reglages = reglages
         self._fichier_client = fichier_client
@@ -272,12 +456,14 @@ class ServiceAgenda:
         self._fichier_cache = fichier_cache
         self._get = requete_get
         self._post = requete_post
+        self._post_json = requete_json
         self._horloge = horloge
         self._verrou = threading.Lock()
         self._arret = threading.Event()
 
         self._jeton_acces: str | None = None
         self._fin_jeton: datetime | None = None
+        self._rafraichissement: str | None = None  # le jeton du fichier qui a donné _jeton_acces
         self._evenements: list[Evenement] | None = None
         self._jour: date | None = None  # jour des événements gardés
         self._recu_a: datetime | None = None
@@ -286,6 +472,11 @@ class ServiceAgenda:
         self._nb_erreurs = 0
         self._prochaine: datetime | None = None
         self._mois: dict[str, tuple[datetime, list[Evenement]]] = {}  # "2027-04" : (lu à, événements)
+        # Ajouts : un seul à la fois. Pour chaque identifiant déjà envoyé, l'événement ajouté,
+        # ou "incertain" si Google n'a pas répondu (il existe peut-être).
+        self._verrou_ajout = threading.Lock()
+        self._envois: dict[str, Evenement | str] = {}
+        self._recents: dict[str, tuple[datetime, Evenement]] = {}  # ajoutés il y a peu
 
         self._charger_cache()
 
@@ -329,7 +520,7 @@ class ServiceAgenda:
                 return False
 
         try:
-            evenements = self._lire(aujourd_hui, maintenant)
+            evenements = self._avec_recents(self._lire(aujourd_hui, maintenant), maintenant)
         except ErreurAcces as erreur:
             journal.warning("Agenda : %s", erreur)
             self._noter_erreur(str(erreur), maintenant, acces_refuse=True)
@@ -393,7 +584,7 @@ class ServiceAgenda:
 
         url = construire_url_periode(self.reglages.agenda, debut, fin, NB_MAXIMUM_MOIS)
         try:
-            evenements = self._lire_url(url, maintenant)
+            evenements = self._avec_recents(self._lire_url(url, maintenant), maintenant)
         except ErreurAcces as erreur:
             journal.warning("Agenda (mois %s) : %s", cle, erreur)
             return self._page_mois(annee, mois, None, maintenant, "reglage", str(erreur))
@@ -452,16 +643,19 @@ class ServiceAgenda:
         }
 
     def _jeton_valide(self, maintenant: datetime, forcer: bool = False) -> str:
+        # Les fichiers sont relus à chaque fois : après une nouvelle autorisation (la
+        # permission d'ajouter, par exemple), le nouveau jeton sert tout de suite.
+        client = lire_client(self._fichier_client)
+        jeton = lire_jeton(self._fichier_jeton)
         with self._verrou:
             if (
                 not forcer
                 and self._jeton_acces
                 and self._fin_jeton
+                and self._rafraichissement == jeton
                 and maintenant < self._fin_jeton - MARGE_JETON
             ):
                 return self._jeton_acces
-        client = lire_client(self._fichier_client)
-        jeton = lire_jeton(self._fichier_jeton)
         reponse = self._post(URL_JETON, {}, champs_rafraichissement(client, jeton))
         try:
             donnees = json.loads(reponse.corps)
@@ -476,7 +670,132 @@ class ServiceAgenda:
         with self._verrou:
             self._jeton_acces = str(donnees["access_token"])
             self._fin_jeton = maintenant + timedelta(seconds=duree)
+            self._rafraichissement = jeton
             return self._jeton_acces
+
+    # Ajout d'un événement (D-053). Aucune fonction ne modifie ni ne supprime.
+
+    def ajout_permis(self) -> bool:
+        """Vrai si le jeton enregistré permet d'ajouter : la page montre alors "Ajouter"."""
+        return self.reglages.configure and peut_ajouter(self._fichier_jeton)
+
+    def ajouter(self, donnees: dict) -> dict:
+        """Ajoute un événement chez Google, une seule fois par identifiant.
+
+        Lève SaisieInvalide si la demande n'est pas valable. Rend {"ok": True, "id", "jour"},
+        ou {"ok": False, "erreur": "panne"} quand Google ne répond pas (l'événement existe
+        peut-être : le nouvel essai le vérifie), ou {"ok": False, "erreur": "refus"}.
+        Le journal ne contient jamais le titre ni le lieu.
+        """
+        saisie = lire_saisie(donnees)
+        if not self.ajout_permis():
+            journal.warning("Agenda : ajout demandé sans la permission d'ajouter.")
+            return {"ok": False, "erreur": "refus", "message": MESSAGE_REFUS}
+        with self._verrou_ajout:  # deux touchers, ou un nouvel essai pendant l'attente : l'un après l'autre
+            with self._verrou:
+                deja = self._envois.get(saisie.identifiant)
+            if isinstance(deja, Evenement):
+                return self._reussite(deja)  # déjà ajouté : rien de plus chez Google
+            maintenant = self._horloge()
+            try:
+                evenement = None
+                if deja is not None or saisie.reprise:
+                    evenement = self._lire_evenement(saisie.identifiant, maintenant)
+                if evenement is None:
+                    evenement = self._inserer(saisie, maintenant)
+            except ErreurAcces as erreur:
+                journal.warning("Agenda : ajout refusé : %s", erreur)
+                self._retenir(saisie.identifiant, "incertain")
+                return {"ok": False, "erreur": "refus", "message": MESSAGE_REFUS}
+            except (OSError, ValueError) as erreur:
+                journal.warning("Agenda : pas de réponse de Google pour un ajout : %s", type(erreur).__name__)
+                self._retenir(saisie.identifiant, "incertain")
+                return {"ok": False, "erreur": "panne", "message": MESSAGE_PANNE}
+            self._retenir(saisie.identifiant, evenement)
+        self._montrer(evenement, maintenant)
+        journal.info("Agenda : événement ajouté.")
+        return self._reussite(evenement)
+
+    def _url_evenements(self) -> str:
+        return URL_EVENEMENTS.format(agenda=urllib.parse.quote(self.reglages.agenda, safe=""))
+
+    def _inserer(self, saisie: Saisie, maintenant: datetime) -> Evenement:
+        """events.insert. Lève ErreurAcces (refus), OSError ou ValueError (pas de réponse sûre)."""
+        corps = corps_pour_google(saisie)
+        for essai in range(2):
+            jeton = self._jeton_valide(maintenant, forcer=essai > 0)
+            reponse = self._post_json(self._url_evenements(), {"Authorization": f"Bearer {jeton}"}, corps)
+            if reponse.statut == 401 and essai == 0:
+                continue  # jeton d'accès refusé : un nouveau, une seule fois
+            if reponse.statut in (200, 201):
+                try:
+                    lus = lire_evenements({"items": [json.loads(reponse.corps)]})
+                except ValueError:
+                    lus = []
+                return lus[0] if lus else evenement_de_la_saisie(saisie)
+            if reponse.statut == 409:
+                # L'identifiant existe déjà : un envoi précédent est arrivé chez Google.
+                try:
+                    existant = self._lire_evenement(saisie.identifiant, maintenant)
+                except (ErreurAcces, OSError, ValueError):
+                    existant = None
+                return existant or evenement_de_la_saisie(saisie)
+            raise erreur_de_google(reponse, "l'ajout")
+        raise ErreurAcces("Google refuse l'ajout.")
+
+    def _lire_evenement(self, identifiant: str, maintenant: datetime) -> Evenement | None:
+        """events.get : l'événement de cet identifiant, ou None s'il n'existe pas (ou plus)."""
+        url = URL_EVENEMENT.format(
+            agenda=urllib.parse.quote(self.reglages.agenda, safe=""), evenement=identifiant
+        )
+        for essai in range(2):
+            jeton = self._jeton_valide(maintenant, forcer=essai > 0)
+            reponse = self._get(url, {"Authorization": f"Bearer {jeton}", "Accept-Encoding": "gzip"})
+            if reponse.statut == 401 and essai == 0:
+                continue
+            if reponse.statut in (404, 410):
+                return None
+            if reponse.statut != 200:
+                raise erreur_de_google(reponse, "la lecture de l'événement")
+            lus = lire_evenements({"items": [json.loads(reponse.corps)]})
+            return lus[0] if lus else None  # supprimé ("cancelled") : comme absent
+        raise ErreurAcces("Google refuse la lecture de l'événement.")
+
+    def _retenir(self, identifiant: str, valeur: Evenement | str) -> None:
+        with self._verrou:
+            self._envois.pop(identifiant, None)
+            self._envois[identifiant] = valeur
+            while len(self._envois) > NB_ENVOIS_GARDES:
+                del self._envois[next(iter(self._envois))]
+
+    def _montrer(self, evenement: Evenement, maintenant: datetime) -> None:
+        """L'événement ajouté apparaît tout de suite : dans les 7 jours gardés, et dans le mois
+        relu à la prochaine demande. Il reste ajouté aux lectures des 5 minutes suivantes, au
+        cas où Google ne le renverrait pas encore."""
+        with self._verrou:
+            self._recents[evenement.identifiant] = (maintenant, evenement)
+            if self._evenements is not None:
+                self._evenements = [
+                    e for e in self._evenements if e.identifiant != evenement.identifiant
+                ] + [evenement]
+            self._mois.clear()
+        self._enregistrer_cache()
+
+    def _avec_recents(self, evenements: list[Evenement], maintenant: datetime) -> list[Evenement]:
+        """Ajoute à une lecture de Google les événements ajoutés il y a peu qu'elle n'a pas
+        encore. Un événement que Google a renvoyé une fois est oublié ici : s'il est supprimé
+        ensuite sur le téléphone, il disparaît de Tavla à la lecture suivante."""
+        presents = {e.identifiant for e in evenements if e.identifiant}
+        with self._verrou:
+            for cle, (quand, _) in list(self._recents.items()):
+                if cle in presents or not timedelta(0) <= maintenant - quand <= DUREE_RECENTS:
+                    del self._recents[cle]
+            recents = [e for _, e in self._recents.values()]
+        return evenements + recents
+
+    @staticmethod
+    def _reussite(evenement: Evenement) -> dict:
+        return {"ok": True, "id": evenement.identifiant, "jour": premier_jour(evenement).isoformat()}
 
     def _noter_erreur(self, message: str, maintenant: datetime, acces_refuse: bool = False) -> None:
         with self._verrou:
@@ -508,6 +827,7 @@ class ServiceAgenda:
                     date.fromisoformat(e["jour_fin"]) if e["jour_fin"] else None,
                     e["lieu"],
                     e["description"],
+                    e.get("identifiant", ""),
                 )
                 for e in contenu["evenements"]
             ]
@@ -539,6 +859,7 @@ class ServiceAgenda:
                         "jour_fin": e.jour_fin.isoformat() if e.jour_fin else None,
                         "lieu": e.lieu,
                         "description": e.description,
+                        "identifiant": e.identifiant,
                     }
                     for e in self._evenements
                 ],
@@ -562,14 +883,16 @@ class ServiceAgenda:
             recu_a = self._recu_a
         maintenant = self._horloge()
         aujourd_hui = maintenant.astimezone(FUSEAU).date()
+        # "ajout" : la page montre "Ajouter" seulement si le jeton le permet.
+        commun = {"aujourdhui": aujourd_hui.isoformat(), "ajout": self.ajout_permis()}
 
         if not self.reglages.configure:
-            return {"etat": "reglage", "message": MESSAGE_REGLAGE, "evenements": [], "a_venir": []}
+            return {"etat": "reglage", "message": MESSAGE_REGLAGE, "evenements": [], "a_venir": [], **commun}
         if evenements is None or jour != aujourd_hui:
             # Rien de lu pour aujourd'hui : les événements d'hier ne sont pas montrés.
             etat = "reglage" if acces_refuse else ("indisponible" if erreur else "attente")
             message = erreur or "Chargement de l'agenda…"
-            return {"etat": etat, "message": message, "evenements": [], "a_venir": []}
+            return {"etat": etat, "message": message, "evenements": [], "a_venir": [], **commun}
 
         lu_a = recu_a.astimezone(FUSEAU).strftime("%H:%M") if recu_a else "?"
         if erreur:
@@ -582,4 +905,5 @@ class ServiceAgenda:
             "message": message,
             "evenements": resumer(evenements, maintenant),
             "a_venir": resumer_a_venir(evenements, maintenant),
+            **commun,
         }

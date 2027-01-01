@@ -91,8 +91,10 @@
 
   <!-- ============================== Vue Agenda ============================== -->
   <section class="page vue vue-agenda" id="page-agenda" data-page="agenda" hidden>
-    <div class="haut-vue"><button type="button" class="retour-heure" data-accueil aria-label="Retour à l'accueil"><svg><use href="#i-retour"/></svg><span class="heure-retour">--:--</span></button></div>
-    <div class="onglets" role="tablist">
+    <!-- "Ajouter" (4q, D-053) : seulement si le jeton Google permet d'ajouter. -->
+    <div class="haut-vue" id="agenda-haut"><button type="button" class="retour-heure" data-accueil aria-label="Retour à l'accueil"><svg><use href="#i-retour"/></svg><span class="heure-retour">--:--</span></button>
+      <button type="button" class="bouton-principal agenda-ajouter" id="agenda-ajouter" hidden><svg><use href="#i-plus"/></svg>Ajouter</button></div>
+    <div class="onglets" id="agenda-onglets" role="tablist">
       <button type="button" role="tab" id="onglet-semaine" class="actif">7 jours</button>
       <button type="button" role="tab" id="onglet-mois">Mois</button>
     </div>
@@ -110,6 +112,49 @@
         <h2 class="jour-choisi" id="mois-jour-titre"></h2>
         <ul class="evenements" id="mois-jour-evenements"></ul>
         <p class="message-donnee" id="mois-etat"></p>
+      </div>
+    </div>
+
+    <!-- Ajouter un événement (4q, D-053, maquette design/maquettes/agenda-ajout.html) : une
+         sous-vue, comme le pas à pas des Repas. Trois blocs, "Quand", "Titre" et "Lieu"
+         (facultatif), qu'on touche pour les remplir, dans l'ordre qu'on veut ; ce qu'on touche
+         est à côté. En paysage, les blocs à gauche ; en portrait, en bas. Les touches sont
+         construites une fois (app.js), jamais refaites sous le doigt. -->
+    <div class="vue-ajout" id="ajout" hidden>
+      <header class="ajout-entete">
+        <button type="button" class="bouton-secondaire" id="ajout-quitter"><svg><use href="#i-retour"/></svg>Agenda</button>
+        <button type="button" class="bouton-secondaire" id="ajout-vider" hidden>Tout effacer</button>
+      </header>
+      <div class="ajout-partie quand" id="ajout-partie">
+        <div class="partie-quand" id="ajout-quand">
+          <ol class="bande-jours bande-ajout" id="ajout-jours"></ol>
+          <div class="partie-heures" id="ajout-heures">
+            <div class="bornes" id="ajout-bornes"></div>
+            <div class="heures-ajout" id="ajout-heures-touches"></div>
+            <div class="minutes-ajout" id="ajout-minutes"></div>
+          </div>
+          <!-- "Autre date" : la grille du mois prend la place des heures, le temps de choisir. -->
+          <div class="partie-autre-date" id="ajout-autre-date" hidden>
+            <header class="mois-entete">
+              <button type="button" class="bouton-rond" id="ajout-mois-precedent" aria-label="Mois précédent"><svg><use href="#i-retour"/></svg></button>
+              <h1 id="ajout-mois-titre"></h1>
+              <button type="button" class="bouton-rond" id="ajout-mois-suivant" aria-label="Mois suivant"><svg><use href="#i-suite"/></svg></button>
+            </header>
+            <ol class="grille" id="ajout-grille"></ol>
+          </div>
+        </div>
+        <div class="partie-texte" id="ajout-texte" hidden>
+          <div class="champ"><span class="champ-nom" id="ajout-champ-nom"></span><input type="text" id="ajout-champ" readonly autocomplete="off"></div>
+          <p class="texte-message" id="ajout-texte-message"></p>
+          <div class="clavier" id="ajout-clavier" aria-label="Clavier"></div>
+        </div>
+      </div>
+      <div class="recap" id="ajout-recap" data-cran="0">
+        <button type="button" class="recap-bloc quand" id="ajout-bloc-quand"></button>
+        <button type="button" class="recap-bloc titre" id="ajout-bloc-titre"></button>
+        <button type="button" class="recap-bloc lieu vide" id="ajout-bloc-lieu"></button>
+        <div class="ajout-message" id="ajout-message" role="status"></div>
+        <button type="button" class="bouton-principal ajout-envoyer" id="ajout-envoyer" disabled></button>
       </div>
     </div>
   </section>

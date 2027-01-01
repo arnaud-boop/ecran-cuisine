@@ -6,8 +6,15 @@ Documentation Google suivie (lue le 14/12/2026) :
 - Permissions de l'API Calendar :
   https://developers.google.com/workspace/calendar/api/auth
 
-L'écran demande une seule permission, la plus réduite pour lire un agenda dont le
-compte est propriétaire : "See the events on Google calendars you own".
+Tavla demande une seule permission, la plus réduite qui permet de lire et d'ajouter
+des événements dans un agenda dont le compte est propriétaire (D-053) : "See, create,
+change, and delete events on Google calendars you own". Lu le 01/01/2027 sur
+https://developers.google.com/workspace/calendar/api/auth : Google n'a pas de permission
+pour ajouter seulement. Tavla ne modifie et ne supprime rien : elle n'en a pas le code.
+La page .../v3/reference/events/list (lue le même jour) accepte cette permission pour lire.
+
+Un jeton plus ancien, en lecture seule ("See the events on Google calendars you own"),
+reste valable : Tavla lit l'agenda comme avant et ne propose pas "Ajouter".
 
 Deux fichiers, dans local/ (ignoré par Git), jamais affichés ni recopiés :
 - google-client.json : le fichier téléchargé dans la console Google ("Download JSON")
@@ -28,7 +35,22 @@ from pathlib import Path
 
 from .reglages import DOSSIER_LOCAL
 
-PERMISSION = "https://www.googleapis.com/auth/calendar.events.owned.readonly"
+PERMISSION = "https://www.googleapis.com/auth/calendar.events.owned"
+PERMISSION_LECTURE_SEULE = "https://www.googleapis.com/auth/calendar.events.owned.readonly"
+# Les permissions de Google qui permettent d'ajouter un événement (events.insert, lu le
+# 01/01/2027). calendar.app.created n'y est pas : elle ne vaut que pour les agendas créés
+# par l'application.
+PERMISSIONS_AJOUT = {
+    "https://www.googleapis.com/auth/calendar",
+    "https://www.googleapis.com/auth/calendar.events",
+    PERMISSION,
+}
+# Celles qui permettent de lire les événements (events.list, lu le 01/01/2027).
+PERMISSIONS_LECTURE = PERMISSIONS_AJOUT | {
+    "https://www.googleapis.com/auth/calendar.readonly",
+    "https://www.googleapis.com/auth/calendar.events.readonly",
+    PERMISSION_LECTURE_SEULE,
+}
 URL_AUTORISATION = "https://accounts.google.com/o/oauth2/v2/auth"
 URL_JETON = "https://oauth2.googleapis.com/token"
 
@@ -77,6 +99,26 @@ def lire_jeton(chemin: Path = FICHIER_JETON) -> str:
     if not isinstance(jeton, str) or not jeton:
         raise ErreurAcces("Autorisation Google vide : relancer python3.13 autoriser_agenda.py.")
     return jeton
+
+
+def permissions_accordees(texte: object) -> set[str]:
+    """Les permissions d'un champ "scope" de Google : des adresses séparées par des espaces."""
+    return set(texte.split()) if isinstance(texte, str) else set()
+
+
+def peut_ajouter(chemin: Path = FICHIER_JETON) -> bool:
+    """Vrai si le jeton enregistré permet d'ajouter des événements.
+
+    Le fichier garde le champ "scope" reçu de Google. Un fichier sans ce champ, illisible
+    ou absent : non.
+    """
+    try:
+        donnees = json.loads(chemin.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    if not isinstance(donnees, dict):
+        return False
+    return bool(permissions_accordees(donnees.get("scope")) & PERMISSIONS_AJOUT)
 
 
 def enregistrer_jeton(jeton: str, permissions: str, chemin: Path = FICHIER_JETON) -> None:

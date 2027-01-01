@@ -367,5 +367,19 @@ class TestCommandeMenus(AvecJeton):
         self.assertIn("Usage", erreurs.getvalue())
 
 
+
+class TestVirguleEtMajuscules(unittest.TestCase):
+    """4q : le clavier des Courses a "Maj" et la virgule."""
+
+    def test_une_virgule_ne_separe_pas_deux_articles(self):
+        article = nettoyer_article("beurre, farine")
+        self.assertEqual(article, "beurre, farine")
+        relus = lire_articles(ecrire_articles([Article(article, "01/01/2027")]))
+        self.assertEqual(relus, [Article("beurre, farine", "01/01/2027")])
+
+    def test_une_majuscule_ne_cree_pas_de_doublon(self):
+        self.assertTrue(Article("beurre", "01/01/2027").meme_article("Beurre"))
+
+
 if __name__ == "__main__":
     unittest.main()
