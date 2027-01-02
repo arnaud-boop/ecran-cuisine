@@ -21,7 +21,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from . import NOM_APPLICATION, VERSION
-from .agenda import ServiceAgenda
+from .agenda import SaisieInvalide, ServiceAgenda
 from .courses import ErreurCourses, ServiceCourses
 from .meteo import ServiceMeteo
 from .minuteurs import ServiceMinuteurs
@@ -35,7 +35,7 @@ from .veille import Ecran
 ADRESSE = "127.0.0.1"
 DOSSIER_WEB = RACINE / "web"
 
-TAILLE_MAXIMUM_CORPS = 4096  # octets : un article tient en bien moins
+TAILLE_MAXIMUM_CORPS = 4096  # octets : un article ou un événement tient en bien moins
 
 TYPES = {
     ".html": "text/html; charset=utf-8",
@@ -211,7 +211,8 @@ class Gestionnaire(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         """Actions de la page : éteindre et rallumer l'écran, ajouter et retirer un article,
-        les minuteurs, quitter l'application. Et pour un second lancement de l'application :
+        ajouter un événement dans l'agenda (jamais le modifier ni le supprimer), les
+        minuteurs, quitter l'application. Et pour un second lancement de l'application :
         remettre la première fenêtre devant.
 
         Une page d'un autre site, ouverte dans le même navigateur, pourrait envoyer un
@@ -253,6 +254,13 @@ class Gestionnaire(BaseHTTPRequestHandler):
                 # La page garde l'article tapé et montre le message : rien n'est perdu.
                 resultat = {**self.server.courses.etat_pour_la_page(), "ok": False, "annonce": str(erreur)}
             self._envoyer_json(resultat)
+        elif chemin == "/api/agenda/ajouter":
+            # Le serveur vérifie tout lui-même (agenda.lire_saisie) et construit seul la
+            # demande à Google.
+            try:
+                self._envoyer_json(self.server.agenda.ajouter(donnees))
+            except SaisieInvalide as erreur:
+                self._envoyer_json({"ok": False, "erreur": "saisie", "message": str(erreur)}, HTTPStatus.BAD_REQUEST)
         elif chemin.startswith("/api/minuteurs/") and self.server.minuteurs is not None:
             self._action_minuteur(chemin.removeprefix("/api/minuteurs/"), donnees)
         elif chemin == "/api/premier-plan" and self.server.premier_plan is not None:

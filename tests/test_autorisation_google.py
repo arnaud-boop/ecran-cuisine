@@ -6,7 +6,9 @@ Le client et les jetons sont inventés.
 from __future__ import annotations
 
 import base64
+import contextlib
 import hashlib
+import io
 import json
 import tempfile
 import unittest
@@ -15,6 +17,9 @@ from pathlib import Path
 
 from ecran.autorisation_google import (
     PERMISSION,
+    PERMISSION_LECTURE_SEULE,
+    PERMISSIONS_AJOUT,
+    PERMISSIONS_LECTURE,
     URL_AUTORISATION,
     Client,
     ErreurAcces,
@@ -22,6 +27,7 @@ from ecran.autorisation_google import (
     enregistrer_jeton,
     lire_client,
     lire_jeton,
+    peut_ajouter,
     preparer_autorisation,
 )
 from tests.aide import verifier_droits_du_jeton
@@ -63,6 +69,85 @@ class TestFichiers(unittest.TestCase):
         verifier_droits_du_jeton(self, fichier)
 
 
+class TestPermissionDuJeton(unittest.TestCase):
+    """Le jeton enregistré dit si Tavla peut ajouter : sinon, "Ajouter" n'apparaît pas."""
+
+    def setUp(self):
+        dossier = tempfile.TemporaryDirectory()
+        self.addCleanup(dossier.cleanup)
+        self.fichier = Path(dossier.name) / "google-jeton.json"
+
+    def test_ancien_jeton_en_lecture_seule(self):
+        enregistrer_jeton("rafraichir-essai", PERMISSION_LECTURE_SEULE, self.fichier)
+        self.assertFalse(peut_ajouter(self.fichier))
+
+    def test_nouveau_jeton(self):
+        enregistrer_jeton("rafraichir-essai", PERMISSION, self.fichier)
+        self.assertTrue(peut_ajouter(self.fichier))
+
+    def test_plusieurs_permissions_separees_par_des_espaces(self):
+        enregistrer_jeton("rafraichir-essai", f"openid {PERMISSION} email", self.fichier)
+        self.assertTrue(peut_ajouter(self.fichier))
+
+    def test_sans_champ_scope_absent_ou_illisible(self):
+        self.assertFalse(peut_ajouter(self.fichier))
+        self.fichier.write_text(json.dumps({"refresh_token": "x"}), encoding="utf-8")
+        self.assertFalse(peut_ajouter(self.fichier))
+        self.fichier.write_text("pas du json", encoding="utf-8")
+        self.assertFalse(peut_ajouter(self.fichier))
+        self.fichier.write_text(json.dumps(["liste"]), encoding="utf-8")
+        self.assertFalse(peut_ajouter(self.fichier))
+
+    def test_une_permission_qui_ressemble_ne_suffit_pas(self):
+        enregistrer_jeton("rafraichir-essai", PERMISSION + "x " + PERMISSION_LECTURE_SEULE, self.fichier)
+        self.assertFalse(peut_ajouter(self.fichier))
+
+
+class TestFinDeLAutorisation(unittest.TestCase):
+    """autoriser_agenda.py : ce qu'il garde et ce qu'il dit, selon la permission accordée."""
+
+    def setUp(self):
+        dossier = tempfile.TemporaryDirectory()
+        self.addCleanup(dossier.cleanup)
+        self.fichier = Path(dossier.name) / "google-jeton.json"
+        enregistrer_jeton("rafraichir-ancien", PERMISSION_LECTURE_SEULE, self.fichier)
+
+    def conclure(self, scope):
+        import autoriser_agenda
+
+        donnees = {"refresh_token": "rafraichir-nouveau", "access_token": "acces-essai"}
+        if scope is not None:
+            donnees["scope"] = scope
+        sortie = io.StringIO()
+        with contextlib.redirect_stdout(sortie):
+            code = autoriser_agenda.garder_le_jeton(donnees, self.fichier)
+        return code, sortie.getvalue()
+
+    def test_permission_d_ajouter_accordee(self):
+        code, texte = self.conclure(PERMISSION)
+        self.assertEqual(code, 0)
+        self.assertEqual(lire_jeton(self.fichier), "rafraichir-nouveau")
+        self.assertTrue(peut_ajouter(self.fichier))
+        self.assertIn("ajouter des événements", texte)
+        self.assertNotIn("rafraichir-nouveau", texte)
+        self.assertNotIn("acces-essai", texte)
+
+    def test_lecture_seule_message_clair(self):
+        code, texte = self.conclure(PERMISSION_LECTURE_SEULE)
+        self.assertEqual(code, 2)
+        self.assertFalse(peut_ajouter(self.fichier))
+        self.assertIn("la permission d'ajouter des événements n'est pas accordée", texte)
+        self.assertIn('"Ajouter" n\'apparaîtra pas', texte)
+
+    def test_rien_sur_l_agenda_garde_l_ancien_jeton(self):
+        for scope in (None, "", "openid email"):
+            with self.subTest(scope=scope):
+                code, texte = self.conclure(scope)
+                self.assertEqual(code, 1)
+                self.assertEqual(lire_jeton(self.fichier), "rafraichir-ancien")
+                self.assertIn("Rien n'est changé", texte)
+
+
 class TestAutorisation(unittest.TestCase):
     def test_adresse_d_autorisation(self):
         demande = preparer_autorisation(CLIENT, 51234)
@@ -75,9 +160,12 @@ class TestAutorisation(unittest.TestCase):
         self.assertEqual(parametres["state"], demande.etat)
         self.assertNotIn("secret-essai", demande.url)
 
-    def test_une_seule_permission_en_lecture(self):
+    def test_une_seule_permission_lire_et_ajouter(self):
+        # D-053 : la plus petite permission qui permet d'ajouter, et qui permet aussi de lire.
         parametres = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(preparer_autorisation(CLIENT, 1).url).query))
-        self.assertEqual(parametres["scope"], "https://www.googleapis.com/auth/calendar.events.owned.readonly")
+        self.assertEqual(parametres["scope"], "https://www.googleapis.com/auth/calendar.events.owned")
+        self.assertIn(parametres["scope"], PERMISSIONS_AJOUT)
+        self.assertIn(parametres["scope"], PERMISSIONS_LECTURE)
 
     def test_pkce_s256(self):
         demande = preparer_autorisation(CLIENT, 1)

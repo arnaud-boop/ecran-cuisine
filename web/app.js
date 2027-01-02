@@ -252,6 +252,8 @@ const navigation = { page: "accueil", panneau: null };
 
 function ouvrirPage(nom) {
   fermerPanneau();
+  // Quitter l'Agenda ferme l'ajout d'un événement ; la saisie commencée reste (4q).
+  if (nom !== "agenda") quitterLaVueAgenda();
   for (const page of document.querySelectorAll(".page")) page.hidden = page.dataset.page !== nom;
   navigation.page = nom;
   $(`page-${nom}`).scrollTop = 0;
@@ -331,6 +333,8 @@ function afficherHorloge() {
   $("date").textContent = majuscule(formatDate.format(maintenant));
   // Le temps qui reste des minuteurs avance avec l'horloge.
   afficherMinuteurs();
+  // L'ajout d'un événement dit "déjà passé" et "demain" selon l'heure : revu chaque minute.
+  suivreLHeureDansLAjout();
   setTimeout(afficherHorloge, 1000 - maintenant.getMilliseconds() + 10);
 }
 
@@ -817,13 +821,34 @@ async function chargerSchema() {
 
 const RELECTURE_AGENDA_MS = 60 * 1000;
 let dernierAgenda = null;
+// L'événement qu'on vient d'ajouter (4q) : { id, jour, aMontrer }. Il est marqué "Ajouté" à
+// sa place, jusqu'à ce qu'on quitte la vue.
+let marqueAjoute = null;
 
-// Une ligne d'événement. Un toucher ouvre son détail dans un panneau.
-function ligneEvenement(evenement, heure = evenement.heure) {
-  const ligne = element("li", evenement.termine ? "touchable termine" : "touchable");
+// Une ligne d'événement. Un toucher ouvre son détail dans un panneau. date : le jour de la
+// liste ("2027-01-05"), pour marquer l'événement ajouté le jour où il commence.
+function ligneEvenement(evenement, heure = evenement.heure, date = null) {
+  const neuf = Boolean(marqueAjoute && evenement.id && evenement.id === marqueAjoute.id && date === marqueAjoute.jour);
+  let classe = evenement.termine ? "touchable termine" : "touchable";
+  if (neuf) classe += " ajoute";
+  const ligne = element("li", classe);
   ligne.append(element("span", "ev-heure", heure), element("span", "ev-titre", evenement.titre));
+  if (neuf) {
+    const marque = element("span", "marque-ajoute");
+    marque.append(icone("i-ok"), document.createTextNode("Ajouté"));
+    ligne.append(marque);
+  }
   ligne.addEventListener("click", () => ouvrirEvenement(evenement));
   return ligne;
+}
+
+// Après un ajout, une seule fois : la vue défile jusqu'à l'événement ajouté.
+function montrerLaMarque() {
+  if (!marqueAjoute || !marqueAjoute.aMontrer) return;
+  const ligne = document.querySelector("#page-agenda .evenements li.ajoute");
+  if (!ligne) return;
+  marqueAjoute.aMontrer = false;
+  ligne.scrollIntoView({ block: "nearest" });
 }
 
 function ouvrirEvenement(evenement) {
@@ -836,9 +861,9 @@ function ouvrirEvenement(evenement) {
   ouvrirPanneau("panneau-evenement");
 }
 
-function listeEvenements(evenements, classe, heure = (evenement) => evenement.heure) {
+function listeEvenements(evenements, classe, heure = (evenement) => evenement.heure, date = null) {
   const liste = element("ul", classe || "evenements");
-  liste.append(...evenements.map((evenement) => ligneEvenement(evenement, heure(evenement))));
+  liste.append(...evenements.map((evenement) => ligneEvenement(evenement, heure(evenement), date)));
   return liste;
 }
 
@@ -931,13 +956,13 @@ function retirerCeQuiDeborde(boite) {
 function afficherSemaine() {
   const agenda = dernierAgenda;
   if (!agenda) return;
-  const jours = [{ jour: "Aujourd'hui", evenements: agenda.evenements }, ...agenda.a_venir];
+  const jours = [{ jour: "Aujourd'hui", date: agenda.aujourdhui, evenements: agenda.evenements }, ...agenda.a_venir];
   const proches = element("div", "jours-proches");
   const suivants = element("div", "jours-suivants");
   jours.forEach((jour, rang) => {
     const bloc = rang === 0 || (rang === 1 && jour.jour.startsWith("Demain")) ? proches : suivants;
     bloc.append(element("h2", "jour-choisi", jour.jour));
-    if (jour.evenements.length > 0) bloc.append(listeEvenements(jour.evenements));
+    if (jour.evenements.length > 0) bloc.append(listeEvenements(jour.evenements, null, undefined, jour.date));
     else bloc.append(element("p", "vide", "Rien de prévu."));
   });
   if (agenda.a_venir.length === 0 && agenda.etat === "ok") {
@@ -947,35 +972,42 @@ function afficherSemaine() {
   messageTechnique(message, agenda.etat, agenda.message);
   suivants.append(message);
   $("agenda-semaine").replaceChildren(proches, suivants);
+  montrerLaMarque();
 }
 
 function afficherAgenda(agenda) {
   dernierAgenda = agenda;
+  // "Ajouter" seulement si le jeton Google permet d'ajouter (4q). L'ancien jeton, en
+  // lecture seule, ne le montre pas.
+  $("agenda-ajouter").hidden = agenda.ajout !== true;
   afficherAgendaAccueil();
   if (navigation.page === "agenda") afficherSemaine();
 }
 
-async function chargerAgenda() {
-  let attente = RELECTURE_AGENDA_MS;
+// Une lecture. Rend l'attente avant la suivante.
+async function lireAgenda() {
   try {
     const reponse = await fetch("/api/agenda", { cache: "no-store" });
     if (!reponse.ok) throw new Error(`HTTP ${reponse.status}`);
     const agenda = await reponse.json();
     afficherAgenda(agenda);
-    if (agenda.etat === "attente") attente = RELECTURE_DEMARRAGE_MS;
+    return agenda.etat === "attente" ? RELECTURE_DEMARRAGE_MS : RELECTURE_AGENDA_MS;
   } catch (erreur) {
     afficherAgenda({
       ...(dernierAgenda || { evenements: [], a_venir: [] }),
       etat: "injoignable",
       message: SERVEUR_INJOIGNABLE,
     });
-    attente = RELECTURE_APRES_ERREUR_MS;
+    return RELECTURE_APRES_ERREUR_MS;
   }
-  setTimeout(chargerAgenda, attente);
+}
+
+async function chargerAgenda() {
+  setTimeout(chargerAgenda, await lireAgenda());
 }
 
 // Onglets de la vue Agenda : ils changent le contenu sans ajouter de niveau.
-function choisirOnglet(mois) {
+function montrerOnglet(mois) {
   $("onglet-semaine").classList.toggle("actif", !mois);
   $("onglet-mois").classList.toggle("actif", mois);
   $("onglet-semaine").setAttribute("aria-selected", String(!mois));
@@ -983,6 +1015,11 @@ function choisirOnglet(mois) {
   $("agenda-semaine").hidden = mois;
   $("agenda-mois").hidden = !mois;
   $("page-agenda").scrollTop = 0;
+}
+
+function choisirOnglet(mois) {
+  marqueAjoute = null; // "Ajouté" part quand on change de vue
+  montrerOnglet(mois);
   if (mois) ouvrirMoisCourant();
   else afficherSemaine();
 }
@@ -1038,32 +1075,48 @@ function afficherJourChoisi() {
   $("mois-jour-titre").textContent = jour.titre;
   $("mois-jour-evenements").replaceChildren(
     ...(jour.evenements.length > 0
-      ? jour.evenements.map((evenement) => ligneEvenement(evenement))
+      ? jour.evenements.map((evenement) => ligneEvenement(evenement, undefined, jour.date))
       : [element("li", "vide", "Rien de prévu ce jour-là.")]),
   );
+  montrerLaMarque();
+}
+
+// Les cases d'une grille de mois : les noms des jours, les cases vides avant le 1er
+// (semaine du lundi), puis une case par jour, faite par faireCase(date, numero). Pour la vue
+// "Mois" et pour "Autre date" dans l'ajout d'un événement (4q).
+function casesDuMois(annee, mois, faireCase) {
+  const cases = JOURS_COURTS.map((nom) => element("li", "nom-jour", nom));
+  const decalage = (new Date(Date.UTC(annee, mois - 1, 1)).getUTCDay() + 6) % 7;
+  for (let i = 0; i < decalage; i += 1) cases.push(element("li", "vide-case"));
+  const nombre = new Date(Date.UTC(annee, mois, 0)).getUTCDate();
+  for (let numero = 1; numero <= nombre; numero += 1) {
+    const li = element("li");
+    li.append(faireCase(`${cleDuMois({ annee, mois })}-${String(numero).padStart(2, "0")}`, numero));
+    cases.push(li);
+  }
+  return cases;
 }
 
 function afficherMois(donnees) {
   dernierMois = donnees;
   $("mois-titre").textContent = majuscule(donnees.titre);
   messageTechnique($("mois-etat"), donnees.etat, donnees.message);
-  const cases = JOURS_COURTS.map((nom) => element("li", "nom-jour", nom));
-  for (let i = 0; i < donnees.decalage; i += 1) cases.push(element("li", "vide-case"));
-  for (const jour of donnees.jours) {
-    const case_ = bouton(jour.aujourdhui ? "aujourdhui" : "", String(jour.numero), () => {
-      jourChoisi = jour.date;
+  const parDate = new Map(donnees.jours.map((jour) => [jour.date, jour]));
+  const [annee, numeroDuMois] = donnees.mois.split("-").map(Number);
+  const cases = casesDuMois(annee, numeroDuMois, (date, numero) => {
+    const jour = parDate.get(date) || { evenements: [], aujourdhui: false };
+    const case_ = bouton(jour.aujourdhui ? "aujourdhui" : "", String(numero), () => {
+      jourChoisi = date;
       afficherJourChoisi();
     });
-    case_.dataset.date = jour.date;
+    case_.dataset.date = date;
     // Un point par événement, trois au plus.
     for (let i = 0; i < Math.min(3, jour.evenements.length); i += 1) case_.append(element("i"));
-    const li = element("li");
-    li.append(case_);
-    cases.push(li);
-  }
+    return case_;
+  });
   $("mois-grille").replaceChildren(...cases);
-  const { annee, mois } = aujourdhuiAOslo();
-  $("mois-aujourdhui").hidden = cleDuMois(moisAffiche) === cleDuMois({ annee, mois });
+  const ici = aujourdhuiAOslo();
+  $("mois-aujourdhui").hidden = cleDuMois(moisAffiche) === cleDuMois(ici);
   afficherJourChoisi();
 }
 
@@ -1092,6 +1145,597 @@ function ouvrirMoisCourant() {
 $("mois-precedent").addEventListener("click", () => decalerMois(-1));
 $("mois-suivant").addEventListener("click", () => decalerMois(1));
 $("mois-aujourdhui").addEventListener("click", ouvrirMoisCourant);
+
+// --- Agenda : ajouter un événement (4q, D-053) -----------------------------------------
+
+// Maquette validée le 01/01/2027 : design/maquettes/agenda-ajout.html et
+// design.md, "Ajouter un événement dans l'agenda". Une sous-vue de l'Agenda, avec trois
+// blocs : "Quand", "Titre" et "Lieu" (facultatif). Rien n'est choisi d'avance, sauf la durée
+// (une heure). Le serveur vérifie tout et construit seul la demande à Google. La page garde
+// le même identifiant d'envoi jusqu'à la réussite : un nouvel essai, ou un second toucher,
+// ne crée pas de double. La saisie commencée reste jusqu'à minuit, même si on quitte la vue
+// ou si l'écran s'éteint.
+
+const NB = "\u00a0";
+const JOURS_SEMAINE = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
+const NOMS_MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
+const NOMS_MOIS_COURTS = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
+const DUREE_DEPART_MIN = 60;
+const DUREE_MAXIMUM_MIN = 1435; // 23 h 55
+const ATTENTE_AJOUT_MS = 45 * 1000; // au-delà : "Google ne répond pas"
+const RANGEES_HEURES = [["Matin", 6], ["Après-midi", 12], ["Soir", 18], ["Nuit", 0]];
+const NOMS_TEXTE = { titre: ["Titre", "Écris le titre"], lieu: ["Lieu", "Écris le lieu, ou laisse vide"] };
+const MESSAGES_ENVOI = {
+  panne: `Google ne répond pas. Rien${NB}n'est perdu.`,
+  refus: `Google refuse l'ajout. À${NB}faire sur le${NB}téléphone.`,
+};
+const CHIFFRES_BASE32 = "0123456789abcdefghijklmnopqrstuv"; // les caractères permis par Google
+
+// La saisie. jour : une date ("2027-01-05"), jamais "demain". debut : minutes depuis minuit ;
+// duree : minutes. envoi : null, "attente", "panne", "refus" ou "saisie" (refusée par Tavla).
+// id : l'identifiant d'envoi, gardé jusqu'à la réussite ; envoye : déjà envoyé une fois.
+function nouvelleSaisie() {
+  return {
+    jour: null, debut: null, duree: DUREE_DEPART_MIN, finChoisie: false, journee: false, borne: "debut",
+    titre: "", lieu: "", commenceA: null, jourDeSaisie: null, id: null, envoye: false, envoi: null, messageEnvoi: "",
+  };
+}
+
+let saisie = nouvelleSaisie();
+// La sous-vue : partie remplie ("quand", "titre" ou "lieu"), mois de "Autre date" ("2027-02")
+// ou null, saisie reprise, vue d'où l'on vient ("semaine" ou "mois").
+const ajout = { ouvert: false, partie: "quand", grille: null, grilleDessinee: "", reprise: false, origine: "semaine", minute: "" };
+let clavierAjout = null;
+
+// ---- Les dates, à Oslo. Un jour est un texte "2027-01-05".
+
+const dateMidi = (jour) => new Date(`${jour}T12:00:00Z`);
+const deuxChiffres = (n) => String(n).padStart(2, "0");
+
+function plusJours(jour, n) {
+  const date = dateMidi(jour);
+  date.setUTCDate(date.getUTCDate() + n);
+  return date.toISOString().slice(0, 10);
+}
+
+function aujourdhuiIso() {
+  const { annee, mois, jour } = aujourdhuiAOslo();
+  return `${cleDuMois({ annee, mois })}-${deuxChiffres(jour)}`;
+}
+
+function minutesAOslo() {
+  const [heures, minutes] = formatHeure.format(new Date()).split(":").map(Number);
+  return heures * 60 + minutes;
+}
+
+const ecartJours = (jour) => Math.round((dateMidi(jour) - dateMidi(aujourdhuiIso())) / 86400000);
+const nomSemaine = (jour) => JOURS_SEMAINE[dateMidi(jour).getUTCDay()];
+const numeroDuJour = (jour) => dateMidi(jour).getUTCDate();
+const heureEnTexte = (minutes) => `${deuxChiffres(Math.floor((minutes % 1440) / 60))}:${deuxChiffres(minutes % 60)}`;
+
+// "mardi 5 janvier", avec l'année si ce n'est pas celle d'aujourd'hui.
+function nomDuJour(jour) {
+  const annee = jour.slice(0, 4) === aujourdhuiIso().slice(0, 4) ? "" : ` ${jour.slice(0, 4)}`;
+  return `${nomSemaine(jour)} ${numeroDuJour(jour)}${NB}${NOMS_MOIS[dateMidi(jour).getUTCMonth()]}${annee}`;
+}
+
+// ---- Ce qu'on va ajouter, en toutes lettres
+
+const finSaisie = () => saisie.debut + saisie.duree;
+const titrePret = () => saisie.titre.trim() !== "";
+const lieuPret = () => saisie.lieu.trim() !== ""; // facultatif : ne bloque jamais "Ajouter"
+
+function ceQuiManque() {
+  return [!saisie.jour && "le jour", !saisie.journee && saisie.debut === null && "l'heure", !titrePret() && "le titre"].filter(Boolean);
+}
+
+function heuresEnMots() {
+  if (saisie.journee) return "toute la journée";
+  if (saisie.debut === null) return null;
+  return `de ${heureEnTexte(saisie.debut)} à${NB}${heureEnTexte(finSaisie())}` + (finSaisie() > 1440 ? `, le${NB}lendemain` : "");
+}
+
+// La distance du jour rend visible une erreur de semaine ou de mois. Un moment passé se
+// voit, mais ne bloque pas.
+function noteDuJour() {
+  if (!saisie.jour) return [];
+  const n = ecartJours(saisie.jour);
+  const maintenant = minutesAOslo();
+  const commence = !saisie.journee && saisie.debut !== null && n * 1440 + saisie.debut < maintenant;
+  const fini = saisie.journee || saisie.debut === null ? n < 0 : n * 1440 + finSaisie() <= maintenant;
+  const loin = n === 0 ? "aujourd'hui" : n === 1 ? "demain" : n === -1 ? "hier"
+    : n < 0 ? `il y a ${-n}${NB}jours` : n < 60 ? `dans ${n}${NB}jours` : `dans ${Math.round(n / 30.4)}${NB}mois`;
+  const note = (texte, attention) => {
+    const ligne = element("span", attention ? "recap-note attention" : "recap-note");
+    if (attention) ligne.append(icone("i-alerte"));
+    ligne.append(element("span", null, texte));
+    return [ligne];
+  };
+  if (fini) return note(`${majuscule(loin)}, déjà${NB}passé`, true);
+  if (commence) return note(`${majuscule(loin)}, déjà${NB}commencé`, true);
+  // "Samedi à 2 h" se comprend de deux façons : on dit de quelle nuit il s'agit.
+  const nuit = !saisie.journee && saisie.debut !== null && saisie.debut < 360
+    ? `, dans la nuit de ${nomSemaine(plusJours(saisie.jour, -1))} à${NB}${nomSemaine(saisie.jour)}` : "";
+  return note(`${loin}${nuit}`, false);
+}
+
+function valeurRecap(texte, aChoisir, long = false) {
+  const classe = aChoisir ? "recap-valeur a-choisir" : long ? "recap-valeur long" : "recap-valeur";
+  return element("span", classe, texte);
+}
+
+function afficherRecap() {
+  const jour = saisie.jour ? majuscule(nomDuJour(saisie.jour)) : null;
+  const heures = heuresEnMots();
+  const quand = $("ajout-bloc-quand");
+  quand.classList.toggle("ouvert", ajout.partie === "quand");
+  const lignes = !jour && !heures ? [valeurRecap("Choisis un jour et une heure", true)]
+    : [valeurRecap(jour || "Choisis un jour", !jour), valeurRecap(heures || "Choisis une heure", !heures)];
+  quand.replaceChildren(element("span", "recap-nom", "Quand"), ...lignes, ...noteDuJour());
+
+  const titre = $("ajout-bloc-titre");
+  titre.classList.toggle("ouvert", ajout.partie === "titre");
+  const texteTitre = element("span", "recap-texte");
+  texteTitre.append(
+    element("span", "recap-nom", "Titre"),
+    titrePret() ? valeurRecap(saisie.titre, false, saisie.titre.length > 36)
+      : valeurRecap(ajout.partie === "titre" ? "À écrire" : "Touche ici pour l'écrire", true),
+  );
+  titre.replaceChildren(texteTitre);
+
+  const lieu = $("ajout-bloc-lieu");
+  lieu.classList.toggle("ouvert", ajout.partie === "lieu");
+  lieu.classList.toggle("vide", !lieuPret());
+  const texteLieu = element("span", "recap-texte");
+  texteLieu.append(
+    element("span", "recap-nom", "Lieu"),
+    lieuPret() ? valeurRecap(saisie.lieu, false, saisie.lieu.length > 36) : element("span", "recap-facultatif", "facultatif"),
+  );
+  lieu.replaceChildren(texteLieu);
+
+  const manque = ceQuiManque();
+  const phrase = manque.length ? `Il manque ${manque.length > 1 ? `${manque.slice(0, -1).join(", ")} et ${manque.at(-1)}` : manque[0]}.` : "";
+  const echec = saisie.envoi === "saisie" ? saisie.messageEnvoi : MESSAGES_ENVOI[saisie.envoi];
+  const message = $("ajout-message");
+  if (echec) {
+    const ligne = element("p", "echec");
+    ligne.append(icone("i-alerte"), element("span", null, echec));
+    message.replaceChildren(ligne);
+  } else {
+    const reprise = ajout.reprise && saisie.commenceA ? [element("p", null, `Saisie commencée à ${saisie.commenceA}.`), document.createTextNode(" ")] : [];
+    message.replaceChildren(...reprise, element("p", null, phrase));
+  }
+
+  const envoyer = $("ajout-envoyer");
+  const attente = saisie.envoi === "attente";
+  if (attente) envoyer.replaceChildren(document.createTextNode("Ajout en cours…"));
+  else if (saisie.envoi === "panne" || saisie.envoi === "refus") envoyer.replaceChildren(document.createTextNode("Réessayer"));
+  else envoyer.replaceChildren(icone("i-plus"), document.createTextNode("Ajouter"));
+  envoyer.disabled = manque.length > 0 || attente;
+}
+
+// Quand tout est long en même temps, le texte des blocs rapetisse d'un cran ou de deux : le
+// premier cran où tout se lit, mesuré sur la page (voir .recap[data-cran] dans le CSS).
+function ajusterRecap() {
+  const vue = $("ajout");
+  const recap = $("ajout-recap");
+  if (!ajout.ouvert || vue.hidden) return;
+  for (const cran of [0, 1, 2, 3]) {
+    recap.dataset.cran = String(cran);
+    if (recap.scrollHeight <= recap.clientHeight + 1 && vue.scrollHeight <= vue.clientHeight + 1) return;
+  }
+}
+
+// ---- Partie "Quand" : le jour, le début ou la fin, l'heure, les minutes
+
+function afficherBande() {
+  const aujourdhui = aujourdhuiIso();
+  const jours = Array.from({ length: 7 }, (_, i) => plusJours(aujourdhui, i));
+  const loin = Boolean(saisie.jour) && !jours.includes(saisie.jour);
+  const cases = $("ajout-jours").querySelectorAll("button");
+  jours.forEach((jour, i) => {
+    const nom = i === 0 ? "Aujourd'hui" : i === 1 ? "Demain" : majuscule(nomSemaine(jour).slice(0, 3));
+    cases[i].dataset.jour = jour;
+    cases[i].replaceChildren(document.createTextNode(nom), element("b", null, String(numeroDuJour(jour))));
+    cases[i].classList.toggle("choisi", jour === saisie.jour);
+  });
+  // La huitième case : "Autre date", ou la date choisie ailleurs ("Jeu 14 janv.").
+  const autre = cases[7];
+  if (loin) {
+    autre.replaceChildren(
+      document.createTextNode(majuscule(nomSemaine(saisie.jour).slice(0, 3))),
+      element("b", null, `${numeroDuJour(saisie.jour)}${NB}${NOMS_MOIS_COURTS[dateMidi(saisie.jour).getUTCMonth()]}`),
+    );
+  } else {
+    autre.replaceChildren(document.createTextNode("Autre"), element("b", null, "date"));
+  }
+  autre.classList.toggle("choisi", loin && !ajout.grille);
+  autre.classList.toggle("regle", Boolean(ajout.grille));
+}
+
+function afficherHeures() {
+  const [debut, fin, journee] = $("ajout-bornes").children;
+  debut.replaceChildren(document.createTextNode("Début "), ...(saisie.debut === null ? [] : [element("b", null, heureEnTexte(saisie.debut))]));
+  debut.classList.toggle("regle", saisie.borne === "debut" && !saisie.journee);
+  fin.replaceChildren(document.createTextNode("Fin "), ...(saisie.debut === null ? [] : [element("b", null, heureEnTexte(finSaisie()))]));
+  fin.classList.toggle("regle", saisie.borne === "fin");
+  fin.disabled = saisie.debut === null;
+  journee.classList.toggle("choisi", saisie.journee);
+
+  const rang = saisie.borne === "fin" ? finSaisie() : saisie.debut; // l'heure qu'on règle
+  const choisie = saisie.debut === null ? null : Math.floor((rang % 1440) / 60);
+  const passeeAvant = saisie.jour === aujourdhuiIso() ? minutesAOslo() : -1;
+  for (const touche of $("ajout-heures-touches").querySelectorAll("button")) {
+    const x = Number(touche.dataset.heure);
+    const dedans = saisie.debut !== null && [x * 60, x * 60 + 1440].some((t) => t + 59 >= saisie.debut && t < finSaisie());
+    const passe = saisie.borne === "debut" && x * 60 + 59 < passeeAvant;
+    // La fin dans la même heure qu'un début à :45 ou plus : l'heure suivante, pas celle-ci.
+    const impossible = saisie.borne === "fin" && x !== choisie && x === Math.floor(saisie.debut / 60) && saisie.debut % 60 >= 45;
+    touche.classList.toggle("choisi", x === choisie);
+    touche.classList.toggle("dedans", x !== choisie && dedans);
+    touche.classList.toggle("passe", passe);
+    touche.disabled = impossible;
+  }
+  $("ajout-lendemain").hidden = !(saisie.borne === "fin" && saisie.debut !== null && saisie.debut >= 360);
+
+  const minute = choisie === null ? null : rang % 60;
+  const tropTot = (q) => saisie.borne === "fin" && Math.floor(finSaisie() / 60) * 60 + q <= saisie.debut;
+  for (const touche of $("ajout-minutes").querySelectorAll("button")) {
+    if (touche.dataset.minute !== undefined) {
+      const q = Number(touche.dataset.minute);
+      touche.classList.toggle("choisi", minute === q);
+      touche.disabled = choisie === null || tropTot(q);
+    } else {
+      touche.disabled = choisie === null || (saisie.borne === "fin" && saisie.duree + Number(touche.dataset.pas) <= 0);
+    }
+  }
+}
+
+// "Autre date" : la grille du mois, celle de la vue "Mois", sans les points ; le passé est pâle.
+// Refaite seulement quand le mois, le jour choisi ou aujourd'hui change.
+function afficherGrilleAjout() {
+  const aujourdhui = aujourdhuiIso();
+  const cle = `${ajout.grille}|${saisie.jour}|${aujourdhui}`;
+  if (cle === ajout.grilleDessinee) return;
+  ajout.grilleDessinee = cle;
+  const [annee, mois] = ajout.grille.split("-").map(Number);
+  $("ajout-mois-titre").textContent = `${majuscule(NOMS_MOIS[mois - 1])} ${annee}`;
+  $("ajout-grille").replaceChildren(...casesDuMois(annee, mois, (date, numero) => {
+    const classes = [date === aujourdhui && "aujourdhui", date === saisie.jour && "choisi", date < aujourdhui && "passe"];
+    const case_ = bouton(classes.filter(Boolean).join(" "), String(numero), () => agir(() => {
+      saisie.jour = date;
+      ajout.grille = null;
+    }, true));
+    case_.dataset.date = date;
+    return case_;
+  }));
+}
+
+function afficherQuand() {
+  afficherBande();
+  const grille = Boolean(ajout.grille);
+  $("ajout-heures").hidden = grille;
+  $("ajout-autre-date").hidden = !grille;
+  if (grille) afficherGrilleAjout();
+  else {
+    ajout.grilleDessinee = "";
+    afficherHeures();
+  }
+}
+
+// ---- Parties "Titre" et "Lieu" : le même champ et le même clavier
+
+function afficherTexte() {
+  const [nom, consigne] = NOMS_TEXTE[ajout.partie];
+  const texte = saisie[ajout.partie];
+  const champ = $("ajout-champ");
+  $("ajout-champ-nom").textContent = nom;
+  champ.placeholder = consigne;
+  champ.value = texte;
+  montrerLaFin(champ);
+  $("ajout-texte-message").textContent = texte.length >= LONGUEUR_TEXTE ? `${LONGUEUR_TEXTE} lettres au plus.` : "";
+}
+
+function afficherAjout() {
+  if (!ajout.ouvert) return;
+  const quand = ajout.partie === "quand";
+  $("ajout-partie").classList.toggle("quand", quand);
+  $("ajout-partie").classList.toggle("texte", !quand);
+  $("ajout-quand").hidden = !quand;
+  $("ajout-texte").hidden = quand;
+  $("ajout-vider").hidden = !ajout.reprise;
+  if (quand) afficherQuand();
+  else afficherTexte();
+  afficherRecap();
+  ajusterRecap();
+  ajout.minute = `${aujourdhuiIso()} ${minutesAOslo()}`;
+}
+
+// Chaque minute, et à minuit : "déjà passé", "demain" et la bande des jours se recalculent.
+// Une saisie ouverte à minuit n'est pas effacée.
+function suivreLHeureDansLAjout() {
+  if (ajout.ouvert && ajout.minute !== `${aujourdhuiIso()} ${minutesAOslo()}`) afficherAjout();
+}
+
+// ---- Ce que fait chaque toucher
+
+function noterLaSaisie() {
+  if (!saisie.commenceA) saisie.commenceA = formatHeure.format(new Date());
+  saisie.jourDeSaisie = aujourdhuiIso(); // gardée jusqu'au minuit qui suit
+}
+
+// Pendant l'envoi, un toucher ne fait rien. Après un échec, le premier toucher retire le
+// message : tout se corrige.
+function agir(action, modifie = false) {
+  if (saisie.envoi === "attente") return;
+  if (saisie.envoi) {
+    saisie.envoi = null;
+    saisie.messageEnvoi = "";
+  }
+  action();
+  if (modifie) noterLaSaisie();
+  afficherAjout();
+}
+
+function toucherHeure(x) {
+  const hh = x * 60;
+  if (saisie.borne === "debut") {
+    saisie.debut = hh + (saisie.debut === null ? 0 : saisie.debut % 60); // changer le début garde la durée
+    saisie.journee = false;
+    return;
+  }
+  let fin = hh + (saisie.finChoisie ? finSaisie() % 60 : 0); // la première heure de fin touchée : une heure pile
+  saisie.finChoisie = true;
+  if (hh === Math.floor(saisie.debut / 60) * 60 && fin <= saisie.debut) fin = hh + (Math.floor((saisie.debut % 60) / 15) + 1) * 15; // même heure : le quart suivant
+  if (fin <= saisie.debut) fin += 1440; // plus tôt que le début : le lendemain
+  saisie.duree = fin - saisie.debut;
+}
+
+function toucherMinute(q) {
+  saisie.finChoisie ||= saisie.borne === "fin";
+  if (saisie.borne === "debut") saisie.debut = Math.floor(saisie.debut / 60) * 60 + q;
+  else saisie.duree = Math.floor(finSaisie() / 60) * 60 + q - saisie.debut;
+}
+
+function toucherPas(n) {
+  saisie.finChoisie ||= saisie.borne === "fin";
+  if (saisie.borne === "debut") saisie.debut = (saisie.debut + n + 1440) % 1440;
+  else saisie.duree = Math.min(DUREE_MAXIMUM_MIN, saisie.duree + n);
+}
+
+function choisirPartie(partie) {
+  ajout.partie = partie;
+  ajout.grille = null;
+  // Dans un champ vide, "Maj" est déjà active : la première lettre est une majuscule.
+  if (partie !== "quand") clavierAjout.mettreMaj(!saisie[partie]);
+}
+
+function changerMoisAutreDate(ecart) {
+  const [annee, mois] = ajout.grille.split("-").map(Number);
+  const date = new Date(Date.UTC(annee, mois - 1 + ecart, 1));
+  ajout.grille = date.toISOString().slice(0, 7);
+}
+
+// ---- Ouvrir, quitter, tout effacer
+
+function montrerLaSousVue(ouverte) {
+  ajout.ouvert = ouverte;
+  $("ajout").hidden = !ouverte;
+  $("agenda-haut").hidden = ouverte;
+  $("agenda-onglets").hidden = ouverte;
+  if (ouverte) {
+    $("agenda-semaine").hidden = true;
+    $("agenda-mois").hidden = true;
+    $("page-agenda").scrollTop = 0;
+  }
+}
+
+function ouvrirAjout() {
+  // La saisie est gardée jusqu'à minuit, pas plus.
+  if (saisie.envoi !== "attente" && saisie.jourDeSaisie && saisie.jourDeSaisie !== aujourdhuiIso()) saisie = nouvelleSaisie();
+  marqueAjoute = null;
+  ajout.origine = $("agenda-mois").hidden ? "semaine" : "mois";
+  if (saisie.commenceA) {
+    // Une saisie commencée : on la retrouve, avec "Saisie commencée à ..." et "Tout effacer".
+    ajout.reprise = true;
+    if (saisie.envoi !== "attente") {
+      saisie.envoi = null;
+      saisie.messageEnvoi = "";
+    }
+  } else {
+    saisie = nouvelleSaisie();
+    ajout.partie = "quand";
+    ajout.grille = null;
+    ajout.reprise = false;
+    // Depuis "Mois", le jour touché dans la grille est déjà choisi.
+    if (ajout.origine === "mois" && jourChoisi) saisie.jour = jourChoisi;
+  }
+  montrerLaSousVue(true);
+  afficherAjout();
+}
+
+function fermerAjout() {
+  montrerLaSousVue(false);
+  ajout.grille = null;
+  montrerOnglet(ajout.origine === "mois");
+  if (ajout.origine === "mois") afficherJourChoisi();
+  else afficherSemaine();
+}
+
+// Quitter l'Agenda (Accueil, Courses, retour seul à l'accueil, écran éteint) : la sous-vue
+// se ferme, la saisie reste, la marque "Ajouté" part.
+function quitterLaVueAgenda() {
+  marqueAjoute = null;
+  if (ajout.ouvert) fermerAjout();
+}
+
+function viderSaisie() {
+  saisie = nouvelleSaisie();
+  ajout.partie = "quand";
+  ajout.grille = null;
+  ajout.reprise = false;
+}
+
+// ---- L'envoi
+
+function nouvelIdentifiant() {
+  const octets = crypto.getRandomValues(new Uint8Array(32));
+  return Array.from(octets, (octet) => CHIFFRES_BASE32[octet % 32]).join("");
+}
+
+async function envoyerAjout() {
+  if (saisie.envoi === "attente" || ceQuiManque().length > 0) return;
+  const envoi = saisie;
+  if (!envoi.id) envoi.id = nouvelIdentifiant();
+  const demande = { id: envoi.id, titre: envoi.titre.trim(), lieu: envoi.lieu.trim(), jour: envoi.jour, reprise: envoi.envoye };
+  if (envoi.journee) demande.journee = true;
+  else Object.assign(demande, { debut: envoi.debut, duree: envoi.duree });
+  // Un nouvel essai, même avec une saisie corrigée, garde l'identifiant : le serveur
+  // vérifie d'abord si le premier envoi est arrivé chez Google.
+  envoi.envoye = true;
+  envoi.envoi = "attente";
+  envoi.messageEnvoi = "";
+  afficherAjout();
+  let resultat;
+  const controle = new AbortController();
+  const minuterie = setTimeout(() => controle.abort(), ATTENTE_AJOUT_MS);
+  try {
+    const reponse = await fetch("/api/agenda/ajouter", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(demande),
+      signal: controle.signal,
+    });
+    resultat = await reponse.json();
+  } catch (erreur) {
+    resultat = { ok: false, erreur: "panne" }; // serveur ou Google injoignable : rien n'est perdu
+  } finally {
+    clearTimeout(minuterie);
+  }
+  if (saisie !== envoi) return;
+  if (resultat.ok) {
+    await reussiteAjout(resultat);
+    return;
+  }
+  envoi.envoi = ["refus", "saisie"].includes(resultat.erreur) ? resultat.erreur : "panne";
+  envoi.messageEnvoi = resultat.message || "";
+  afficherAjout();
+}
+
+// La réussite : on revient à l'Agenda, et l'événement est à sa place, marqué "Ajouté". Parti
+// de "7 jours", on y revient si la date y est ; sinon "Mois" s'ouvre au bon jour. Parti de
+// "Mois", on revient à "Mois".
+async function reussiteAjout(resultat) {
+  await lireAgenda(); // le serveur a déjà l'événement dans ses 7 jours
+  const montrer = ajout.ouvert && navigation.page === "agenda";
+  viderSaisie();
+  if (!montrer) return; // on a quitté la vue pendant l'envoi : la saisie est ajoutée, rien à montrer
+  marqueAjoute = { id: resultat.id, jour: resultat.jour, aMontrer: true };
+  const ecart = ecartJours(resultat.jour);
+  const versLeMois = ajout.origine === "mois" || ecart < 0 || ecart > 7;
+  montrerLaSousVue(false);
+  montrerOnglet(versLeMois);
+  if (versLeMois) {
+    const [annee, mois] = resultat.jour.split("-").map(Number);
+    chargerMois({ annee, mois }, resultat.jour);
+  } else {
+    afficherSemaine();
+  }
+}
+
+// ---- Les touches, construites une fois
+
+function construireAjout() {
+  const bande = $("ajout-jours");
+  for (let i = 0; i < 8; i += 1) {
+    const case_ = bouton(null, null, i < 7
+      ? () => agir(() => {
+        saisie.jour = case_.dataset.jour;
+        ajout.grille = null;
+      }, true)
+      : () => agir(() => {
+        ajout.grille = ajout.grille ? null : (saisie.jour || aujourdhuiIso()).slice(0, 7);
+      }));
+    const li = element("li");
+    li.append(case_);
+    bande.append(li);
+  }
+
+  $("ajout-bornes").append(
+    bouton(null, null, () => agir(() => {
+      saisie.borne = "debut";
+      saisie.journee = false;
+    })),
+    bouton(null, null, () => agir(() => {
+      saisie.borne = "fin";
+      saisie.journee = false;
+    })),
+    bouton(null, "Toute la journée", () => agir(() => {
+      saisie.journee = !saisie.journee; // une heure touchée ensuite l'annule
+      saisie.debut = null;
+      saisie.duree = DUREE_DEPART_MIN;
+      saisie.finChoisie = false;
+      saisie.borne = "debut";
+    }, true)),
+  );
+
+  // Quatre rangées de six heures, avec les mots de la vue Météo. La nuit est en dernier :
+  // une fin après minuit se lit à la suite de la soirée.
+  const heures = $("ajout-heures-touches");
+  for (const [nom, premiere] of RANGEES_HEURES) {
+    const titre = element("span", null, nom);
+    if (premiere === 0) {
+      const lendemain = element("small", null, "le lendemain");
+      lendemain.id = "ajout-lendemain";
+      lendemain.hidden = true;
+      titre.append(lendemain);
+    }
+    heures.append(titre);
+    for (let x = premiere; x < premiere + 6; x += 1) {
+      const touche = bouton(null, String(x), () => agir(() => toucherHeure(x), true));
+      touche.dataset.heure = String(x);
+      heures.append(touche);
+    }
+  }
+
+  const minutes = $("ajout-minutes");
+  minutes.append(element("span", null, "Minutes"));
+  for (const q of [0, 15, 30, 45]) {
+    const touche = bouton(null, `:${deuxChiffres(q)}`, () => agir(() => toucherMinute(q), true));
+    touche.dataset.minute = String(q);
+    minutes.append(touche);
+  }
+  for (const [n, signe] of [[-5, "−"], [5, "+"]]) {
+    const touche = bouton("pas", `${signe}${NB}5${NB}min`, () => agir(() => toucherPas(n), true));
+    touche.dataset.pas = String(n);
+    minutes.append(touche);
+  }
+
+  $("ajout-mois-precedent").addEventListener("click", () => agir(() => changerMoisAutreDate(-1)));
+  $("ajout-mois-suivant").addEventListener("click", () => agir(() => changerMoisAutreDate(1)));
+
+  clavierAjout = construireClavier($("ajout-clavier"), {
+    lire: () => saisie[ajout.partie] || "",
+    ecrire: (texte) => agir(() => {
+      saisie[ajout.partie] = texte;
+    }, true),
+    bloque: () => saisie.envoi === "attente",
+  }, true);
+  clavierAjout.mettreMaj(true);
+
+  $("ajout-bloc-quand").addEventListener("click", () => agir(() => choisirPartie("quand")));
+  $("ajout-bloc-titre").addEventListener("click", () => agir(() => choisirPartie("titre")));
+  $("ajout-bloc-lieu").addEventListener("click", () => agir(() => choisirPartie("lieu")));
+  $("ajout-envoyer").addEventListener("click", () => {
+    if (saisie.envoi === "attente") return;
+    envoyerAjout();
+  });
+  $("ajout-quitter").addEventListener("click", () => {
+    if (saisie.envoi !== "attente") fermerAjout();
+  });
+  $("ajout-vider").addEventListener("click", () => agir(viderSaisie));
+  $("agenda-ajouter").addEventListener("click", ouvrirAjout);
+}
 
 // --- Repas : zone "Ce soir" et vue Repas (bande des 7 jours et fiche) -------------------
 
@@ -1748,30 +2392,79 @@ async function envoyerCourses(action, donnees) {
   }
 }
 
-function construireClavier() {
-  const clavier = $("clavier");
-  const champ = $("courses-article");
+// Le clavier, pour les Courses et pour l'Agenda (4q) : le même code, construit une fois dans
+// chaque vue. La dernière rangée : "Maj", la virgule, "Espace" et "Effacer". "Maj" pleine :
+// la prochaine lettre est une majuscule, puis tout revient en minuscules ; un second toucher
+// l'annule. Elle change seulement le texte des touches : le clavier n'est jamais reconstruit
+// sous le doigt. cible : { lire(), ecrire(texte), bloque() } ; majAuDebut : "Maj" revient
+// quand le champ est vidé (Agenda), pas dans les Courses, où les articles s'écrivent en
+// minuscules.
+const LONGUEUR_TEXTE = 80; // un article, un titre ou un lieu : 80 caractères au plus
+
+function construireClavier(noeud, cible, majAuDebut) {
+  const clavier = { maj: false, lettres: [], toucheMaj: null };
+  const montrer = () => {
+    for (const [touche, lettre] of clavier.lettres) touche.textContent = clavier.maj ? lettre.toUpperCase() : lettre;
+    clavier.toucheMaj.classList.toggle("choisi", clavier.maj);
+    clavier.toucheMaj.setAttribute("aria-pressed", String(clavier.maj));
+  };
+  clavier.mettreMaj = (active) => {
+    clavier.maj = active;
+    montrer();
+  };
+  const bloque = () => (cible.bloque ? cible.bloque() : false);
+  const taper = (caractere) => {
+    const texte = cible.lire();
+    if (bloque() || texte.length >= LONGUEUR_TEXTE) return;
+    if (caractere === " " && (!texte || texte.endsWith(" "))) return;
+    const maj = clavier.maj;
+    clavier.mettreMaj(false); // après un seul caractère, tout revient en minuscules
+    cible.ecrire(texte + (maj ? caractere.toUpperCase() : caractere));
+  };
   for (const rangee of TOUCHES) {
     const ligne = element("div");
-    ligne.append(
-      ...rangee.map((lettre) =>
-        bouton(null, lettre, () => {
-          if (champ.value.length < 80) champ.value += lettre;
-        }),
-      ),
-    );
-    clavier.append(ligne);
+    for (const lettre of rangee) {
+      const touche = bouton(null, lettre, () => taper(lettre));
+      clavier.lettres.push([touche, lettre]);
+      ligne.append(touche);
+    }
+    noeud.append(ligne);
   }
-  const derniere = element("div");
-  derniere.append(
-    bouton("large", "Espace", () => {
-      if (champ.value && !champ.value.endsWith(" ")) champ.value += " ";
-    }),
-    bouton("moyen", "Effacer", () => {
-      champ.value = champ.value.slice(0, -1);
+  const bas = element("div", "clavier-bas");
+  clavier.toucheMaj = bouton("deux", "Maj", () => {
+    if (!bloque()) clavier.mettreMaj(!clavier.maj);
+  });
+  bas.append(
+    clavier.toucheMaj,
+    bouton(null, ",", () => taper(",")),
+    bouton("cinq", "Espace", () => taper(" ")),
+    bouton("deux", "Effacer", () => {
+      if (bloque()) return;
+      const texte = cible.lire().slice(0, -1);
+      if (majAuDebut && !texte) clavier.mettreMaj(true);
+      cible.ecrire(texte);
     }),
   );
-  clavier.append(derniere);
+  noeud.append(bas);
+  montrer();
+  return clavier;
+}
+
+// Un champ dont le texte change par programme montre son début : on le fait défiler
+// jusqu'à la fin, pour voir la dernière lettre tapée.
+function montrerLaFin(champ) {
+  champ.scrollLeft = champ.scrollWidth;
+}
+
+function construireClavierCourses() {
+  const champ = $("courses-article");
+  construireClavier($("clavier"), {
+    lire: () => champ.value,
+    ecrire: (texte) => {
+      champ.value = texte;
+      montrerLaFin(champ);
+    },
+  }, false);
 }
 
 $("courses-formulaire").addEventListener("submit", (evenement) => {
@@ -2348,7 +3041,6 @@ $("sonnerie-arreter").addEventListener("click", (evenement) => {
 // ou ralentie. 3 minutes de motif, puis un rappel chaque minute jusqu'à 15 minutes. Un
 // minuteur qui sonne pendant qu'un autre sonne reprend les 3 minutes. Le volume ne dépend
 // pas de celui de la radio, seulement de celui de l'appareil.
-const SON_CHOISI = Number(new URLSearchParams(window.location.search).get("son")) || 1;
 const SONNE_EN_CONTINU_MS = 3 * 60 * 1000;
 const RAPPELS_JUSQUA_MIN = 15;
 const VOLUME_SONNERIE = 0.8;
@@ -2378,7 +3070,7 @@ function contexteAudio() {
   if (!Contexte || typeof fabriquerSon !== "function") return null;
   try {
     audio.contexte = new Contexte();
-    audio.sons = fabriquerSon(audio.contexte, SON_CHOISI);
+    audio.sons = fabriquerSon(audio.contexte); // "Cloche" (D-052)
   } catch (erreur) {
     audio.contexte = null;
     return null;
@@ -2572,7 +3264,8 @@ document.addEventListener("contextmenu", (evenement) => evenement.preventDefault
 
 ajusterEchelle();
 demarrerApparence();
-construireClavier();
+construireClavierCourses();
+construireAjout();
 construirePanneauMinuteur();
 contexteAudio();
 chargerStations();
@@ -2590,6 +3283,7 @@ document.fonts.ready.then(() => {
   afficherAgendaAccueil();
   ajusterPlat();
   for (const case_ of document.querySelectorAll(".barre .case")) ajusterCase(case_);
+  ajusterRecap();
 });
 // En paysage, une graisse demandée plus tard (le titre du plat) change encore les
 // hauteurs : on mesure de nouveau à chaque police arrivée.
